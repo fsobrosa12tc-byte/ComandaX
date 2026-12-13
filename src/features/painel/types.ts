@@ -11,6 +11,9 @@ import type {
 
 export interface StaffContext {
   userId: string;
+  equipeUsuarioId: string | null;
+  email: string | null;
+  isMaster: boolean;
   restauranteId: string;
   restauranteNome: string;
   restauranteSlug: string;

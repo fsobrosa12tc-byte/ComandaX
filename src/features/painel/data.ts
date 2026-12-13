@@ -24,7 +24,7 @@ export async function getAuthenticatedStaffContext(): Promise<StaffContext | nul
 
   const { data: vinculo } = await supabase
     .from("equipe_usuarios")
-    .select("restaurante_id, role")
+    .select("id, restaurante_id, role")
     .eq("user_id", user.id)
     .eq("ativo", true)
     .limit(1)
@@ -58,6 +58,9 @@ export async function getAuthenticatedStaffContext(): Promise<StaffContext | nul
 
   return {
     userId: user.id,
+    equipeUsuarioId: vinculo?.id ?? null,
+    email: user.email ?? null,
+    isMaster: master,
     restauranteId: restaurante.id,
     restauranteNome: restaurante.nome,
     restauranteSlug: restaurante.slug,

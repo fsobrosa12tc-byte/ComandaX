@@ -1,6 +1,7 @@
 "use server";
 
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { revalidatePath } from "next/cache";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type {
   Json,
   MeioPagamentoCaixa,
@@ -9,6 +10,23 @@ import type {
 } from "@/types/database.types";
 import { getAuthenticatedStaffContext } from "./data";
 import type { PainelActionResult } from "./types";
+
+async function resolveEquipeUsuarioIdForRestaurante(
+  userId: string,
+  restauranteId: string
+): Promise<string | null> {
+  const admin = createAdminSupabaseClient();
+  const { data } = await admin
+    .from("equipe_usuarios")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("restaurante_id", restauranteId)
+    .eq("ativo", true)
+    .limit(1)
+    .maybeSingle();
+
+  return data?.id ?? null;
+}
 
 export async function liberarMesaAction(input: {
   mesaId: string;
@@ -19,87 +37,134 @@ export async function liberarMesaAction(input: {
     return { ok: false, error: "Sessão de staff não autenticada." };
   }
 
-  const supabase = await createServerSupabaseClient();
+  const admin = createAdminSupabaseClient();
 
-  const { data: mesa, error: mesaError } = await supabase
+  const { data: mesa, error: mesaError } = await admin
     .from("mesas")
-    .select("id, status, sessao_atual_id")
+    .select("id, restaurante_id, status, sessao_atual_id")
     .eq("id", input.mesaId)
-    .eq("restaurante_id", staff.restauranteId)
     .maybeSingle();
 
   if (mesaError || !mesa) {
-    return { ok: false, error: "Mesa não encontrada neste restaurante." };
+    console.error("[ABRIR SESSAO MESA ERROR]", mesaError ?? "Mesa não encontrada");
+    return {
+      ok: false,
+      error: mesaError?.message || "Mesa não encontrada neste restaurante.",
+    };
   }
 
-  let sessaoId = mesa.sessao_atual_id;
+  if (!staff.isMaster && mesa.restaurante_id !== staff.restauranteId) {
+    return {
+      ok: false,
+      error: "Acesso negado: mesa pertence a outro restaurante.",
+    };
+  }
 
-  if (!sessaoId || mesa.status !== "ocupada") {
-    const { data: existingSessao } = await supabase
+  const equipeUsuarioId =
+    mesa.restaurante_id === staff.restauranteId
+      ? (staff.equipeUsuarioId ??
+        (await resolveEquipeUsuarioIdForRestaurante(
+          staff.userId,
+          mesa.restaurante_id
+        )))
+      : await resolveEquipeUsuarioIdForRestaurante(
+          staff.userId,
+          mesa.restaurante_id
+        );
+
+  // 1. Verifica se já existe sessão ativa para esta mesa (evita duplicidade em cliques simultâneos)
+  const { data: existingSessao, error: existingErr } = await admin
+    .from("sessoes_mesa")
+    .select("id")
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("mesa_id", mesa.id)
+    .eq("status", "ativa")
+    .maybeSingle();
+
+  if (existingErr) {
+    console.error("[ABRIR SESSAO MESA ERROR]", existingErr);
+    return {
+      ok: false,
+      error: `Erro ao consultar sessão ativa: ${existingErr.message}`,
+    };
+  }
+
+  let sessaoId = existingSessao?.id ?? null;
+
+  // 2. Insere nova sessão caso não exista nenhuma ativa
+  if (!sessaoId) {
+    const { data: novaSessao, error: sessaoError } = await admin
       .from("sessoes_mesa")
-      .select("id")
-      .eq("restaurante_id", staff.restauranteId)
-      .eq("mesa_id", mesa.id)
-      .eq("status", "ativa")
-      .maybeSingle();
-
-    if (existingSessao) {
-      sessaoId = existingSessao.id;
-    } else {
-      const { data: novaSessao, error: sessaoError } = await supabase
-        .from("sessoes_mesa")
-        .insert({
-          restaurante_id: staff.restauranteId,
-          mesa_id: mesa.id,
-          aberta_por_usuario_id: staff.userId,
-          status: "ativa",
-          valor_total: 0,
-        })
-        .select("id")
-        .single();
-
-      if (sessaoError || !novaSessao) {
-        return {
-          ok: false,
-          error: "Erro ao abrir sessão da mesa. Tente novamente.",
-        };
-      }
-      sessaoId = novaSessao.id;
-    }
-
-    const { error: updateMesaError } = await supabase
-      .from("mesas")
-      .update({
-        status: "ocupada",
-        sessao_atual_id: sessaoId,
+      .insert({
+        restaurante_id: mesa.restaurante_id,
+        mesa_id: mesa.id,
+        aberta_por_usuario_id: equipeUsuarioId,
+        status: "ativa",
+        subtotal: 0,
+        desconto_gerencial: 0,
+        acrescimo_gerencial: 0,
+        valor_total: 0,
       })
-      .eq("id", mesa.id)
-      .eq("restaurante_id", staff.restauranteId);
+      .select("id")
+      .single();
 
-    if (updateMesaError) {
-      return { ok: false, error: "Erro ao atualizar status da mesa." };
+    if (sessaoError || !novaSessao) {
+      console.error("[ABRIR SESSAO MESA ERROR]", sessaoError);
+      return {
+        ok: false,
+        error: sessaoError?.message
+          ? `Erro ao abrir sessão da mesa: ${sessaoError.message}`
+          : "Erro ao abrir sessão da mesa. Tente novamente.",
+      };
     }
+
+    sessaoId = novaSessao.id;
   }
 
+  // 3. Atualiza a mesa para 'ocupada' com sessao_atual_id
+  const { error: updateMesaError } = await admin
+    .from("mesas")
+    .update({
+      status: "ocupada",
+      sessao_atual_id: sessaoId,
+    })
+    .eq("id", mesa.id)
+    .eq("restaurante_id", mesa.restaurante_id);
+
+  if (updateMesaError) {
+    console.error("[ABRIR SESSAO MESA ERROR]", updateMesaError);
+    return {
+      ok: false,
+      error: `Erro ao atualizar status da mesa: ${updateMesaError.message}`,
+    };
+  }
+
+  // 4. Marca todos os chamados de abertura pendentes da mesa como atendidos
   const nowIso = new Date().toISOString();
-  const chamadoQuery = supabase
+  let chamadoQuery = admin
     .from("chamados_garcom")
     .update({
       status: "atendido",
-      atendido_por_usuario_id: staff.userId,
+      atendido_por_usuario_id: equipeUsuarioId,
       atendido_em: nowIso,
       sessao_mesa_id: sessaoId,
     })
-    .eq("restaurante_id", staff.restauranteId)
+    .eq("restaurante_id", mesa.restaurante_id)
     .eq("mesa_id", mesa.id)
     .eq("tipo", "abertura_mesa")
     .eq("status", "pendente");
 
   if (input.chamadoId) {
-    await chamadoQuery.eq("id", input.chamadoId);
-  } else {
-    await chamadoQuery;
+    chamadoQuery = chamadoQuery.eq("id", input.chamadoId);
   }
+
+  const { error: chamadoErr } = await chamadoQuery;
+  if (chamadoErr) {
+    console.error("[ABRIR SESSAO MESA ERROR - CHAMADO]", chamadoErr);
+  }
+
+  revalidatePath("/painel/salao");
+  revalidatePath("/painel/caixa");
 
   return { ok: true, data: { sessaoId } };
 }
@@ -112,21 +177,48 @@ export async function atenderChamadoAction(input: {
     return { ok: false, error: "Sessão de staff não autenticada." };
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { error } = await supabase
+  const admin = createAdminSupabaseClient();
+  const { data: chamado } = await admin
+    .from("chamados_garcom")
+    .select("id, restaurante_id")
+    .eq("id", input.chamadoId)
+    .maybeSingle();
+
+  if (!chamado) {
+    return { ok: false, error: "Chamado não encontrado." };
+  }
+
+  if (!staff.isMaster && chamado.restaurante_id !== staff.restauranteId) {
+    return { ok: false, error: "Acesso negado ao chamado." };
+  }
+
+  const equipeUsuarioId =
+    chamado.restaurante_id === staff.restauranteId
+      ? staff.equipeUsuarioId
+      : await resolveEquipeUsuarioIdForRestaurante(
+          staff.userId,
+          chamado.restaurante_id
+        );
+
+  const { error } = await admin
     .from("chamados_garcom")
     .update({
       status: "atendido",
-      atendido_por_usuario_id: staff.userId,
+      atendido_por_usuario_id: equipeUsuarioId,
       atendido_em: new Date().toISOString(),
     })
-    .eq("id", input.chamadoId)
-    .eq("restaurante_id", staff.restauranteId);
+    .eq("id", chamado.id)
+    .eq("restaurante_id", chamado.restaurante_id);
 
   if (error) {
-    return { ok: false, error: "Não foi possível marcar o chamado como atendido." };
+    console.error("[ATENDER CHAMADO ERROR]", error);
+    return {
+      ok: false,
+      error: `Não foi possível marcar o chamado como atendido: ${error.message}`,
+    };
   }
 
+  revalidatePath("/painel/salao");
   return { ok: true };
 }
 
@@ -149,33 +241,48 @@ export async function lancarPedidoAssistidoAction(input: {
     return { ok: false, error: "Selecione ao menos 1 item para lançar." };
   }
 
-  const supabase = await createServerSupabaseClient();
+  const admin = createAdminSupabaseClient();
 
-  const { data: mesa } = await supabase
+  const { data: mesa } = await admin
     .from("mesas")
-    .select("id, numero_identificador")
+    .select("id, restaurante_id, numero_identificador")
     .eq("id", input.mesaId)
-    .eq("restaurante_id", staff.restauranteId)
     .maybeSingle();
 
-  const { data: sessao } = await supabase
+  if (!mesa) {
+    return { ok: false, error: "Mesa não encontrada." };
+  }
+
+  if (!staff.isMaster && mesa.restaurante_id !== staff.restauranteId) {
+    return { ok: false, error: "Acesso negado à mesa." };
+  }
+
+  const { data: sessao } = await admin
     .from("sessoes_mesa")
     .select("id")
     .eq("id", input.sessaoMesaId)
-    .eq("restaurante_id", staff.restauranteId)
-    .eq("mesa_id", input.mesaId)
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("mesa_id", mesa.id)
     .eq("status", "ativa")
     .maybeSingle();
 
-  if (!mesa || !sessao) {
+  if (!sessao) {
     return { ok: false, error: "Mesa sem sessão ativa para lançamento." };
   }
 
+  const equipeUsuarioId =
+    mesa.restaurante_id === staff.restauranteId
+      ? staff.equipeUsuarioId
+      : await resolveEquipeUsuarioIdForRestaurante(
+          staff.userId,
+          mesa.restaurante_id
+        );
+
   const produtoIds = [...new Set(input.itens.map((i) => i.produtoId))];
-  const { data: produtosRows } = await supabase
+  const { data: produtosRows } = await admin
     .from("produtos")
     .select("id, nome, preco, disponivel, setor_impressao")
-    .eq("restaurante_id", staff.restauranteId)
+    .eq("restaurante_id", mesa.restaurante_id)
     .in("id", produtoIds);
 
   const produtoMap = new Map((produtosRows ?? []).map((p) => [p.id, p]));
@@ -218,7 +325,7 @@ export async function lancarPedidoAssistidoAction(input: {
     const observacao = item.observacaoItem?.trim().slice(0, 200) || null;
 
     itensToInsert.push({
-      restaurante_id: staff.restauranteId,
+      restaurante_id: mesa.restaurante_id,
       produto_id: prod.id,
       nome_produto_snapshot: prod.nome,
       quantidade,
@@ -242,13 +349,13 @@ export async function lancarPedidoAssistidoAction(input: {
 
   const clienteNome = input.clienteNomeOpcional?.trim().slice(0, 60) || null;
 
-  const { data: pedido, error: pedidoError } = await supabase
+  const { data: pedido, error: pedidoError } = await admin
     .from("pedidos")
     .insert({
-      restaurante_id: staff.restauranteId,
+      restaurante_id: mesa.restaurante_id,
       sessao_mesa_id: input.sessaoMesaId,
-      mesa_id: input.mesaId,
-      lancado_por_garcom_id: staff.userId,
+      mesa_id: mesa.id,
+      lancado_por_garcom_id: equipeUsuarioId,
       cliente_nome_opcional: clienteNome,
       status: "recebido",
       valor_total: Number(totalPedido.toFixed(2)),
@@ -257,20 +364,28 @@ export async function lancarPedidoAssistidoAction(input: {
     .single();
 
   if (pedidoError || !pedido) {
-    return { ok: false, error: "Erro ao registrar pedido assistido." };
+    console.error("[PEDIDO ASSISTIDO ERROR]", pedidoError);
+    return {
+      ok: false,
+      error: pedidoError?.message || "Erro ao registrar pedido assistido.",
+    };
   }
 
-  const { error: itensError } = await supabase
+  const { error: itensError } = await admin
     .from("pedido_itens")
     .insert(itensToInsert.map((i) => ({ ...i, pedido_id: pedido.id })));
 
   if (itensError) {
-    return { ok: false, error: "Erro ao registrar itens do pedido." };
+    console.error("[PEDIDO ASSISTIDO ITENS ERROR]", itensError);
+    return {
+      ok: false,
+      error: `Erro ao registrar itens do pedido: ${itensError.message}`,
+    };
   }
 
   // Enfileira impressão ESC/POS separada por setor (cozinha / bar / copa)
   const jobs = [...itensPorSetor.entries()].map(([setor, itensSetor]) => ({
-    restaurante_id: staff.restauranteId,
+    restaurante_id: mesa.restaurante_id,
     pedido_id: pedido.id,
     setor_destino: setor,
     status: "pendente" as const,
@@ -284,9 +399,11 @@ export async function lancarPedidoAssistidoAction(input: {
   }));
 
   if (jobs.length > 0) {
-    await supabase.from("fila_impressao").insert(jobs);
+    await admin.from("fila_impressao").insert(jobs);
   }
 
+  revalidatePath("/painel/salao");
+  revalidatePath("/painel/caixa");
   return { ok: true, data: { pedidoId: pedido.id } };
 }
 
@@ -304,20 +421,42 @@ export async function darBaixaCaixaAction(input: {
     return { ok: false, error: "Sessão de staff não autenticada." };
   }
 
+  const admin = createAdminSupabaseClient();
+
+  const { data: mesa } = await admin
+    .from("mesas")
+    .select("id, restaurante_id")
+    .eq("id", input.mesaId)
+    .maybeSingle();
+
+  if (!mesa) {
+    return { ok: false, error: "Mesa não encontrada." };
+  }
+
+  if (!staff.isMaster && mesa.restaurante_id !== staff.restauranteId) {
+    return { ok: false, error: "Acesso negado à mesa." };
+  }
+
+  const equipeUsuarioId =
+    mesa.restaurante_id === staff.restauranteId
+      ? staff.equipeUsuarioId
+      : await resolveEquipeUsuarioIdForRestaurante(
+          staff.userId,
+          mesa.restaurante_id
+        );
+
   const valorFinal = Math.max(
     0,
     Number((input.valorBase + input.ajusteGerencial).toFixed(2))
   );
   const nowIso = new Date().toISOString();
 
-  const supabase = await createServerSupabaseClient();
-
-  const { error: sessaoError } = await supabase
+  const { error: sessaoError } = await admin
     .from("sessoes_mesa")
     .update({
       status: "encerrada",
       encerrada_em: nowIso,
-      encerrada_por_usuario_id: staff.userId,
+      encerrada_por_usuario_id: equipeUsuarioId,
       modo_fechamento: input.modoFechamento,
       qtd_pessoas_divisao: input.qtdPessoasDivisao ?? null,
       meio_pagamento_caixa: input.meioPagamentoCaixa,
@@ -333,45 +472,50 @@ export async function darBaixaCaixaAction(input: {
       valor_total: valorFinal,
     })
     .eq("id", input.sessaoMesaId)
-    .eq("restaurante_id", staff.restauranteId)
-    .eq("mesa_id", input.mesaId)
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("mesa_id", mesa.id)
     .eq("status", "ativa");
 
   if (sessaoError) {
+    console.error("[BAIXA CAIXA ERROR]", sessaoError);
     return {
       ok: false,
-      error: "Erro ao encerrar sessão da mesa no caixa.",
+      error: `Erro ao encerrar sessão da mesa no caixa: ${sessaoError.message}`,
     };
   }
 
   // Libera mesa imediatamente e invalida sessão anterior no celular do cliente
-  const { error: mesaError } = await supabase
+  const { error: mesaError } = await admin
     .from("mesas")
     .update({
       status: "livre",
       sessao_atual_id: null,
     })
-    .eq("id", input.mesaId)
-    .eq("restaurante_id", staff.restauranteId);
+    .eq("id", mesa.id)
+    .eq("restaurante_id", mesa.restaurante_id);
 
   if (mesaError) {
+    console.error("[BAIXA CAIXA MESA ERROR]", mesaError);
     return {
       ok: false,
-      error: "Sessão encerrada, mas houve falha ao liberar a mesa.",
+      error: `Sessão encerrada, mas houve falha ao liberar a mesa: ${mesaError.message}`,
     };
   }
 
   // Marca chamados pendentes da mesa como atendidos
-  await supabase
+  await admin
     .from("chamados_garcom")
     .update({
       status: "atendido",
-      atendido_por_usuario_id: staff.userId,
+      atendido_por_usuario_id: equipeUsuarioId,
       atendido_em: nowIso,
     })
-    .eq("restaurante_id", staff.restauranteId)
-    .eq("mesa_id", input.mesaId)
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("mesa_id", mesa.id)
     .eq("status", "pendente");
+
+  revalidatePath("/painel/caixa");
+  revalidatePath("/painel/salao");
 
   return { ok: true, data: { valorFinal } };
 }
