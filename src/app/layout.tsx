@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
+import { getPublicAppOrigin } from "@/lib/app-url";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-  ),
+  metadataBase: new URL(getPublicAppOrigin()),
   title: "ComandaX | Autoatendimento Inteligente e Gestão Gastronômica",
   description:
     "Elimine filas de pedidos com cardápio digital sem instalação de app, trava anti-trote via garçom, sugestões de upsell com IA e impressão térmica automática na cozinha.",

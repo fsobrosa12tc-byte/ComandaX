@@ -3,6 +3,7 @@
 import {
   CheckCircle2,
   Download,
+  ExternalLink,
   Plus,
   Printer,
   QrCode,
@@ -12,6 +13,7 @@ import {
 import Link from "next/link";
 import QRCode from "qrcode";
 import { useEffect, useState, useTransition } from "react";
+import { getPublicAppOrigin, normalizeAppOrigin } from "@/lib/app-url";
 import { criarMesaAction, excluirMesaAction } from "../actions";
 import type { MesaAdmin, MesasAdminBootstrapData } from "../types";
 import { AdminNav } from "./AdminNav";
@@ -23,9 +25,7 @@ interface MesasAdminShellProps {
 export function MesasAdminShell({ initialData }: MesasAdminShellProps) {
   const [mesas, setMesas] = useState<MesaAdmin[]>(initialData.mesas);
   const [novaMesa, setNovaMesa] = useState("");
-  const [origin, setOrigin] = useState(
-    process.env.NEXT_PUBLIC_APP_URL || "https://comandax.app"
-  );
+  const [origin, setOrigin] = useState(() => getPublicAppOrigin());
   const [qrPngByMesa, setQrPngByMesa] = useState<Record<string, string>>({});
   const [qrSvgByMesa, setQrSvgByMesa] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -40,8 +40,9 @@ export function MesasAdminShell({ initialData }: MesasAdminShellProps) {
   const limiteAtingido = !isUnlimited && mesas.length >= staff.limiteMesas;
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      setOrigin(window.location.origin);
+    const configured = normalizeAppOrigin(process.env.NEXT_PUBLIC_APP_URL);
+    if (!configured && typeof window !== "undefined") {
+      setOrigin(window.location.origin.replace(/\/+$/, ""));
     }
   }, []);
 
@@ -246,9 +247,15 @@ export function MesasAdminShell({ initialData }: MesasAdminShellProps) {
               <p className="mt-3 text-xs font-semibold text-cyan-300 print:text-slate-900">
                 Aponte a câmera para pedir
               </p>
-              <p className="mt-1 max-w-full truncate text-[10px] text-slate-500">
-                {targetUrl}
-              </p>
+              <a
+                href={targetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-[10px] text-slate-400 underline decoration-slate-700 underline-offset-2 hover:text-emerald-400 print:text-slate-700 print:no-underline"
+              >
+                <span className="truncate">{targetUrl}</span>
+                <ExternalLink className="h-3 w-3 shrink-0 print:hidden" />
+              </a>
 
               <div className="mt-4 flex w-full items-center justify-center gap-2 print:hidden">
                 {qrPng ? (

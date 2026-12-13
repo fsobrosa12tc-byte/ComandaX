@@ -49,7 +49,7 @@ export async function getAuthenticatedStaffContext(): Promise<StaffContext | nul
 
   const { data: restaurante } = await supabase
     .from("restaurantes")
-    .select("id, nome, ativo")
+    .select("id, nome, slug, ativo")
     .eq("id", restauranteId)
     .eq("ativo", true)
     .maybeSingle();
@@ -60,6 +60,7 @@ export async function getAuthenticatedStaffContext(): Promise<StaffContext | nul
     userId: user.id,
     restauranteId: restaurante.id,
     restauranteNome: restaurante.nome,
+    restauranteSlug: restaurante.slug,
     role: master ? "owner" : (vinculo?.role ?? "owner"),
   };
 }

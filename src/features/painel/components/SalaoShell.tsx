@@ -4,6 +4,7 @@ import {
   BellRing,
   CheckCircle2,
   DoorOpen,
+  ExternalLink,
   Minus,
   Plus,
   Send,
@@ -15,6 +16,7 @@ import {
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { formatCurrencyBRL } from "@/features/mesa/format";
+import { getPublicAppOrigin } from "@/lib/app-url";
 import { createClient } from "@/lib/supabase/client";
 import {
   atenderChamadoAction,
@@ -392,18 +394,29 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                 key={mesa.id}
                 className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${style.cardClass}`}
               >
-                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="text-xs text-slate-400">Mesa</span>
                     <p className="text-xl font-bold text-white">
                       {mesa.numero_identificador}
                     </p>
                   </div>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${style.badgeClass}`}
-                  >
-                    {style.label}
-                  </span>
+                  <div className="flex flex-col items-end gap-1.5">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${style.badgeClass}`}
+                    >
+                      {style.label}
+                    </span>
+                    <a
+                      href={`${getPublicAppOrigin()}/${initialData.staff.restauranteSlug}/mesa/${mesa.qr_code_token}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
+                    >
+                      <span>Link Cliente</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
                 </div>
 
                 <div className="mt-4 flex flex-col gap-2">

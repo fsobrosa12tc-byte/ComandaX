@@ -1,11 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { normalizeAppOrigin } from "@/lib/app-url";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
   const next = requestUrl.searchParams.get("next");
-  const origin = requestUrl.origin;
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const isLocal = process.env.NODE_ENV === "development";
+  const origin =
+    !isLocal && forwardedHost
+      ? `https://${forwardedHost}`
+      : !isLocal
+        ? normalizeAppOrigin(process.env.NEXT_PUBLIC_APP_URL) || requestUrl.origin
+        : requestUrl.origin;
 
   if (!code) {
     return NextResponse.redirect(`${origin}/login?error=oauth`);

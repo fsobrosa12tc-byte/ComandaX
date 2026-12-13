@@ -13,6 +13,7 @@ export interface StaffContext {
   userId: string;
   restauranteId: string;
   restauranteNome: string;
+  restauranteSlug: string;
   role: RoleEquipe;
 }
 
