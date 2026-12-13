@@ -260,13 +260,21 @@ export async function loadDashboardData(params?: {
       .toFixed(2)
   );
 
-  // Vendas por hora (00h..23h agrupado apenas faixas com movimento ou 11h..23h)
+  // Vendas por hora em America/Sao_Paulo (11h..23h + horas com movimento)
+  const saoPauloHourFormatter = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    hour12: false,
+  });
   const horasMap = new Map<number, { pedidos: number; receita: number }>();
   for (let h = 11; h <= 23; h++) {
     horasMap.set(h, { pedidos: 0, receita: 0 });
   }
   for (const pedido of pedidosValidos) {
-    const h = new Date(pedido.created_at).getHours();
+    const parsedHour = Number(
+      saoPauloHourFormatter.format(new Date(pedido.created_at))
+    );
+    const h = Number.isFinite(parsedHour) ? parsedHour % 24 : 0;
     const curr = horasMap.get(h) ?? { pedidos: 0, receita: 0 };
     curr.pedidos += 1;
     curr.receita += pedidoValorMap.get(pedido.id) ?? 0;

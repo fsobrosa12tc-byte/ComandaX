@@ -40,6 +40,11 @@ export function DashboardShell({ data }: DashboardShellProps) {
   const [customTo, setCustomTo] = useState(data.periodo.to);
   const [insights, setInsights] = useState<InsightCapsule[]>([]);
   const [loadingInsights, setLoadingInsights] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const maxReceitaHora = Math.max(
     1,
@@ -307,55 +312,59 @@ export function DashboardShell({ data }: DashboardShellProps) {
           </div>
 
           <div className="mt-5 overflow-x-auto">
-            <svg
-              viewBox="0 0 620 200"
-              className="h-52 w-full min-w-[460px]"
-              role="img"
-              aria-label="Gráfico de vendas por hora"
-            >
-              <defs>
-                <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10B981" />
-                  <stop offset="100%" stopColor="#06B6D4" />
-                </linearGradient>
-              </defs>
-              {data.vendasPorHora.map((point, idx) => {
-                const barWidth = 32;
-                const gap = 14;
-                const x = 16 + idx * (barWidth + gap);
-                const height = Math.max(
-                  6,
-                  Math.round((point.receita / maxReceitaHora) * 135)
-                );
-                const y = 165 - height;
-                return (
-                  <g key={point.hora}>
-                    <title>
-                      {point.hora}: {point.pedidos} pedidos (
-                      {formatCurrencyBRL(point.receita)})
-                    </title>
-                    <rect
-                      x={x}
-                      y={y}
-                      width={barWidth}
-                      height={height}
-                      rx={6}
-                      fill="url(#barGrad)"
-                      opacity={point.receita > 0 ? 0.95 : 0.2}
-                    />
-                    <text
-                      x={x + barWidth / 2}
-                      y={186}
-                      textAnchor="middle"
-                      fill="#94A3B8"
-                      fontSize="11"
-                    >
-                      {point.hora}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
+            {mounted ? (
+              <svg
+                viewBox="0 0 620 200"
+                className="h-52 w-full min-w-[460px]"
+                role="img"
+                aria-label="Gráfico de vendas por hora"
+              >
+                <defs>
+                  <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#10B981" />
+                    <stop offset="100%" stopColor="#06B6D4" />
+                  </linearGradient>
+                </defs>
+                {data.vendasPorHora.map((point, idx) => {
+                  const barWidth = 32;
+                  const gap = 14;
+                  const x = 16 + idx * (barWidth + gap);
+                  const height = Math.max(
+                    6,
+                    Math.round((point.receita / maxReceitaHora) * 135)
+                  );
+                  const y = 165 - height;
+                  const tooltipText = `${point.hora}: ${point.pedidos} pedidos (${formatCurrencyBRL(
+                    point.receita
+                  )})`;
+                  return (
+                    <g key={point.hora}>
+                      <title>{tooltipText}</title>
+                      <rect
+                        x={x}
+                        y={y}
+                        width={barWidth}
+                        height={height}
+                        rx={6}
+                        fill="url(#barGrad)"
+                        opacity={point.receita > 0 ? 0.95 : 0.2}
+                      />
+                      <text
+                        x={x + barWidth / 2}
+                        y={186}
+                        textAnchor="middle"
+                        fill="#94A3B8"
+                        fontSize="11"
+                      >
+                        {point.hora}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            ) : (
+              <div className="h-52 w-full animate-pulse rounded-xl bg-slate-800/40" />
+            )}
           </div>
         </div>
 
@@ -451,6 +460,7 @@ export function DashboardShell({ data }: DashboardShellProps) {
                   </div>
                   <span className="shrink-0 text-[11px] text-amber-300">
                     {new Date(item.createdAt).toLocaleString("pt-BR", {
+                      timeZone: "America/Sao_Paulo",
                       day: "2-digit",
                       month: "2-digit",
                       hour: "2-digit",
