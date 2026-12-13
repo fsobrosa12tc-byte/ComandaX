@@ -1,0 +1,22 @@
+{
+  "name": "comandax-printer-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agente Bridge local Node.js + TypeScript para impressão térmica ESC/POS (58mm/80mm) - ComandaX (Marks AI)",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "node --env-file=.env src/index.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.103.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

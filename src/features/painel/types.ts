@@ -1,0 +1,112 @@
+import type {
+  MeioPagamentoCaixa,
+  ModoFechamentoConta,
+  RoleEquipe,
+  SetorImpressao,
+  StatusChamadoGarcom,
+  StatusMesa,
+  StatusPedido,
+  Tables,
+} from "@/types/database.types";
+
+export interface StaffContext {
+  userId: string;
+  restauranteId: string;
+  restauranteNome: string;
+  role: RoleEquipe;
+}
+
+export type MesaOperacional = Pick<
+  Tables<"mesas">,
+  "id" | "restaurante_id" | "numero_identificador" | "qr_code_token" | "status" | "sessao_atual_id" | "updated_at"
+>;
+
+export type SessaoOperacional = Pick<
+  Tables<"sessoes_mesa">,
+  | "id"
+  | "restaurante_id"
+  | "mesa_id"
+  | "aberta_em"
+  | "status"
+  | "modo_fechamento"
+  | "qtd_pessoas_divisao"
+  | "meio_pagamento_caixa"
+  | "valor_total"
+>;
+
+export type ChamadoOperacional = Pick<
+  Tables<"chamados_garcom">,
+  "id" | "restaurante_id" | "mesa_id" | "sessao_mesa_id" | "tipo" | "status" | "created_at"
+>;
+
+export type ProdutoAssistido = Pick<
+  Tables<"produtos">,
+  "id" | "nome" | "preco" | "disponivel" | "destino_impressao"
+>;
+
+export interface PedidoResumoCaixa {
+  id: string;
+  sessao_mesa_id: string;
+  mesa_id: string;
+  cliente_nome_opcional: string | null;
+  status: StatusPedido;
+  created_at: string;
+  itens: Array<{
+    id: string;
+    produto_id: string;
+    produto_nome: string;
+    quantidade: number;
+    preco_unitario: number;
+    subtotal: number;
+    observacao_item: string | null;
+  }>;
+}
+
+export interface FechamentoDetalheRealtime {
+  restauranteId: string;
+  mesaId: string;
+  mesaNumero: string;
+  sessaoMesaId: string;
+  modoFechamento: ModoFechamentoConta;
+  qtdPessoasDivisao?: number;
+  valorTotalMesa: number;
+  valorIndividualCalculado?: number;
+  itensSelecionados?: Array<{
+    pedidoItemId: string;
+    produtoNome: string;
+    fracaoDivisao: number;
+    valorParcela: number;
+  }>;
+  solicitadoEm: string;
+}
+
+export interface SalaoBootstrapData {
+  staff: StaffContext;
+  mesas: MesaOperacional[];
+  sessoesAtivas: SessaoOperacional[];
+  chamadosPendentes: ChamadoOperacional[];
+  produtos: ProdutoAssistido[];
+}
+
+export interface CaixaBootstrapData {
+  staff: StaffContext;
+  mesas: MesaOperacional[];
+  sessoesAtivas: SessaoOperacional[];
+  chamadosFechamento: ChamadoOperacional[];
+  pedidosAtivos: PedidoResumoCaixa[];
+}
+
+export interface PainelActionResult<T = undefined> {
+  ok: boolean;
+  error?: string;
+  data?: T;
+}
+
+export type {
+  MeioPagamentoCaixa,
+  ModoFechamentoConta,
+  SetorImpressao,
+  StatusChamadoGarcom,
+  StatusMesa,
+  StatusPedido,
+};

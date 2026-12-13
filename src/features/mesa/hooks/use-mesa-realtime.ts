@@ -1,0 +1,330 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import type { Json } from "@/types/database.types";
+import type {
+  AdicionalSelecionado,
+  FechamentoBroadcastPayload,
+  MesaPublica,
+  PedidoComItens,
+  PedidoItemComProduto,
+  ProdutoComAdicionais,
+  SessaoMesaPublica,
+} from "../types";
+
+function parseAdicionaisClient(raw: Json): AdicionalSelecionado[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (entry): entry is Record<string, Json> =>
+        Boolean(entry) && typeof entry === "object" && !Array.isArray(entry)
+    )
+    .map((entry) => ({
+      grupo_id: typeof entry.grupo_id === "string" ? entry.grupo_id : "",
+      grupo_nome: typeof entry.grupo_nome === "string" ? entry.grupo_nome : "",
+      item_id: typeof entry.item_id === "string" ? entry.item_id : "",
+      nome: typeof entry.nome === "string" ? entry.nome : "",
+      preco_acrescimo:
+        typeof entry.preco_acrescimo === "number" ? entry.preco_acrescimo : 0,
+    }));
+}
+
+interface UseMesaRealtimeParams {
+  restauranteId: string;
+  initialMesa: MesaPublica;
+  initialSessao: SessaoMesaPublica | null;
+  initialAberturaSolicitada: boolean;
+  initialProdutos: ProdutoComAdicionais[];
+  initialPedidos: PedidoComItens[];
+}
+
+export function useMesaRealtime({
+  restauranteId,
+  initialMesa,
+  initialSessao,
+  initialAberturaSolicitada,
+  initialProdutos,
+  initialPedidos,
+}: UseMesaRealtimeParams) {
+  const [mesa, setMesa] = useState<MesaPublica>(initialMesa);
+  const [sessaoAtiva, setSessaoAtiva] = useState<SessaoMesaPublica | null>(
+    initialSessao
+  );
+  const [aberturaSolicitada, setAberturaSolicitada] = useState<boolean>(
+    initialAberturaSolicitada
+  );
+  const [produtos, setProdutos] =
+    useState<ProdutoComAdicionais[]>(initialProdutos);
+  const [pedidos, setPedidos] = useState<PedidoComItens[]>(initialPedidos);
+
+  const supabase = useMemo(() => createClient(), []);
+  const produtosNomeMapRef = useRef<Map<string, string>>(
+    new Map(initialProdutos.map((p) => [p.id, p.nome]))
+  );
+
+  useEffect(() => {
+    produtosNomeMapRef.current = new Map(produtos.map((p) => [p.id, p.nome]));
+  }, [produtos]);
+
+  const syncPedidosSessao = useCallback(
+    async (sessaoId: string) => {
+      const { data: pedidosRows } = await supabase
+        .from("pedidos")
+        .select(
+          "id, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, origem_ia_upsell, status, observacoes, created_at"
+        )
+        .eq("restaurante_id", restauranteId)
+        .eq("sessao_mesa_id", sessaoId)
+        .order("created_at", { ascending: false });
+
+      if (!pedidosRows) return;
+
+      const pedidoIds = pedidosRows.map((p) => p.id);
+      const itensPorPedido = new Map<string, PedidoItemComProduto[]>();
+
+      if (pedidoIds.length > 0) {
+        const { data: itensRows } = await supabase
+          .from("pedido_itens")
+          .select(
+            "id, pedido_id, produto_id, quantidade, preco_unitario, adicionais_selecionados, observacao_item, subtotal, created_at"
+          )
+          .eq("restaurante_id", restauranteId)
+          .in("pedido_id", pedidoIds)
+          .order("created_at", { ascending: true });
+
+        for (const row of itensRows ?? []) {
+          const list = itensPorPedido.get(row.pedido_id) ?? [];
+          list.push({
+            id: row.id,
+            pedido_id: row.pedido_id,
+            produto_id: row.produto_id,
+            produto_nome:
+              produtosNomeMapRef.current.get(row.produto_id) ?? "Item",
+            quantidade: row.quantidade,
+            preco_unitario: Number(row.preco_unitario),
+            adicionais_selecionados: parseAdicionaisClient(
+              row.adicionais_selecionados
+            ),
+            observacao_item: row.observacao_item,
+            subtotal: Number(row.subtotal),
+            created_at: row.created_at,
+          });
+          itensPorPedido.set(row.pedido_id, list);
+        }
+      }
+
+      setPedidos(
+        pedidosRows.map((p) => ({
+          ...p,
+          itens: itensPorPedido.get(p.id) ?? [],
+        }))
+      );
+    },
+    [restauranteId, supabase]
+  );
+
+  const syncSessaoById = useCallback(
+    async (sessaoId: string | null) => {
+      if (!sessaoId) {
+        setSessaoAtiva(null);
+        setPedidos([]);
+        return;
+      }
+
+      const { data: sessao } = await supabase
+        .from("sessoes_mesa")
+        .select(
+          "id, restaurante_id, mesa_id, status, aberta_em, modo_fechamento, qtd_pessoas_divisao, valor_total"
+        )
+        .eq("id", sessaoId)
+        .eq("restaurante_id", restauranteId)
+        .eq("status", "ativa")
+        .maybeSingle();
+
+      if (sessao) {
+        setSessaoAtiva({
+          ...sessao,
+          valor_total: Number(sessao.valor_total),
+        });
+        await syncPedidosSessao(sessao.id);
+      } else {
+        setSessaoAtiva(null);
+        setPedidos([]);
+      }
+    },
+    [restauranteId, supabase, syncPedidosSessao]
+  );
+
+  useEffect(() => {
+    const channel = supabase
+      .channel(`mesa-live-${mesa.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "mesas",
+          filter: `id=eq.${mesa.id}`,
+        },
+        (payload) => {
+          const updated = payload.new as MesaPublica;
+          setMesa(updated);
+          if (updated.status === "aguardando_abertura") {
+            setAberturaSolicitada(true);
+          }
+          if (updated.status === "livre") {
+            setAberturaSolicitada(false);
+            setSessaoAtiva(null);
+            setPedidos([]);
+          }
+          if (updated.sessao_atual_id) {
+            void syncSessaoById(updated.sessao_atual_id);
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "sessoes_mesa",
+          filter: `mesa_id=eq.${mesa.id}`,
+        },
+        (payload) => {
+          const row = payload.new as SessaoMesaPublica | undefined;
+          if (!row) return;
+          if (row.status === "ativa") {
+            setSessaoAtiva({
+              ...row,
+              valor_total: Number(row.valor_total),
+            });
+            void syncPedidosSessao(row.id);
+          } else {
+            setSessaoAtiva((prev) => (prev?.id === row.id ? null : prev));
+            setPedidos([]);
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "chamados_garcom",
+          filter: `mesa_id=eq.${mesa.id}`,
+        },
+        (payload) => {
+          const row = payload.new as { tipo?: string; status?: string };
+          if (row?.tipo === "abertura_mesa" && row.status === "pendente") {
+            setAberturaSolicitada(true);
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "produtos",
+          filter: `restaurante_id=eq.${restauranteId}`,
+        },
+        (payload) => {
+          const updated = payload.new as {
+            id: string;
+            disponivel: boolean;
+            preco: number;
+          };
+          setProdutos((prev) =>
+            prev.map((prod) =>
+              prod.id === updated.id
+                ? {
+                    ...prod,
+                    disponivel: updated.disponivel,
+                    preco: Number(updated.preco),
+                  }
+                : prod
+            )
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [mesa.id, restauranteId, supabase, syncPedidosSessao, syncSessaoById]);
+
+  useEffect(() => {
+    if (!sessaoAtiva?.id) return;
+
+    const sessaoChannel = supabase
+      .channel(`sessao-pedidos-${sessaoAtiva.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "pedidos",
+          filter: `sessao_mesa_id=eq.${sessaoAtiva.id}`,
+        },
+        () => {
+          void syncPedidosSessao(sessaoAtiva.id);
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "pedido_itens",
+          filter: `restaurante_id=eq.${restauranteId}`,
+        },
+        () => {
+          void syncPedidosSessao(sessaoAtiva.id);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(sessaoChannel);
+    };
+  }, [restauranteId, sessaoAtiva?.id, supabase, syncPedidosSessao]);
+
+  const broadcastFechamentoCaixa = useCallback(
+    async (payload: FechamentoBroadcastPayload) => {
+      const caixaChannel = supabase.channel(`caixa:${restauranteId}`);
+      await new Promise<void>((resolve) => {
+        caixaChannel.subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            void caixaChannel
+              .send({
+                type: "broadcast",
+                event: "fechamento_solicitado",
+                payload,
+              })
+              .finally(() => {
+                void supabase.removeChannel(caixaChannel);
+                resolve();
+              });
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            void supabase.removeChannel(caixaChannel);
+            resolve();
+          }
+        });
+      });
+    },
+    [restauranteId, supabase]
+  );
+
+  return {
+    mesa,
+    sessaoAtiva,
+    aberturaSolicitada,
+    setAberturaSolicitada,
+    produtos,
+    pedidos,
+    syncPedidosSessao,
+    broadcastFechamentoCaixa,
+  };
+}

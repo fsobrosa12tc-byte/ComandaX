@@ -1,0 +1,196 @@
+"use client";
+
+import {
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Receipt,
+  Sparkles,
+  User,
+  XCircle,
+} from "lucide-react";
+import { formatCurrencyBRL } from "../format";
+import type { PedidoComItens, StatusPedido } from "../types";
+
+interface MinhaComandaTabProps {
+  mesaNumero: string;
+  pedidos: PedidoComItens[];
+  subtotalAcumulado: number;
+  fechamentoSolicitado: boolean;
+  onAbrirFechamento: () => void;
+}
+
+const STATUS_BADGE: Record<
+  StatusPedido,
+  { label: string; className: string; icon: typeof Clock }
+> = {
+  recebido: {
+    label: "Recebido",
+    className: "bg-cyan-500/15 text-cyan-400 border-cyan-500/30",
+    icon: Clock,
+  },
+  em_preparo: {
+    label: "Em preparo",
+    className: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+    icon: ChefHat,
+  },
+  pronto: {
+    label: "Pronto",
+    className: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+    icon: Sparkles,
+  },
+  entregue: {
+    label: "Entregue",
+    className: "bg-slate-800 text-slate-300 border-slate-700",
+    icon: CheckCircle2,
+  },
+  cancelado: {
+    label: "Cancelado",
+    className: "bg-rose-500/15 text-rose-400 border-rose-500/30",
+    icon: XCircle,
+  },
+};
+
+export function MinhaComandaTab({
+  mesaNumero,
+  pedidos,
+  subtotalAcumulado,
+  fechamentoSolicitado,
+  onAbrirFechamento,
+}: MinhaComandaTabProps) {
+  return (
+    <div className="flex flex-col px-4 py-4">
+      <header className="rounded-2xl border border-slate-800 bg-[#111827] p-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-medium text-cyan-400">
+              Mesa {mesaNumero} • Sincronizada em tempo real
+            </p>
+            <h2 className="mt-0.5 text-lg font-semibold text-white">
+              Minha Comanda
+            </h2>
+          </div>
+          <div className="text-right">
+            <p className="text-[11px] text-slate-400">Subtotal da mesa</p>
+            <p className="text-xl font-bold text-emerald-400">
+              {formatCurrencyBRL(subtotalAcumulado)}
+            </p>
+          </div>
+        </div>
+
+        {pedidos.length > 0 ? (
+          <button
+            type="button"
+            onClick={onAbrirFechamento}
+            className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 py-3 text-sm font-semibold text-slate-950 transition-colors active:bg-cyan-400"
+          >
+            <Receipt className="h-4 w-4" />
+            <span>
+              {fechamentoSolicitado
+                ? "Ver Opções de Divisão / Fechamento"
+                : "Pedir a Conta e Dividir"}
+            </span>
+          </button>
+        ) : null}
+
+        {fechamentoSolicitado ? (
+          <p className="mt-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-xs font-medium text-amber-300">
+            Caixa notificado! Dirija-se ao caixa ou aguarde o atendimento presencial.
+          </p>
+        ) : null}
+      </header>
+
+      <section className="mt-4 space-y-3">
+        {pedidos.length === 0 ? (
+          <div className="rounded-2xl border border-slate-800 bg-[#111827] p-8 text-center">
+            <Receipt className="mx-auto h-8 w-8 text-slate-600" />
+            <p className="mt-3 text-sm font-medium text-slate-300">
+              Nenhum pedido enviado ainda
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Todos os celulares conectados nesta mesa verão os pedidos aqui em
+              tempo real.
+            </p>
+          </div>
+        ) : (
+          pedidos.map((pedido) => {
+            const badge = STATUS_BADGE[pedido.status];
+            const StatusIcon = badge.icon;
+            const totalPedido = pedido.itens.reduce(
+              (acc, item) => acc + item.subtotal,
+              0
+            );
+
+            return (
+              <article
+                key={pedido.id}
+                className="rounded-2xl border border-slate-800 bg-[#111827] p-4"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                  <div className="flex items-center gap-2 text-xs text-slate-300">
+                    <User className="h-3.5 w-3.5 text-cyan-400" />
+                    <span className="font-medium">
+                      {pedido.cliente_nome_opcional || "Cliente da mesa"}
+                    </span>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.className}`}
+                  >
+                    <StatusIcon className="h-3 w-3" />
+                    {badge.label}
+                  </span>
+                </div>
+
+                <ul className="mt-3 space-y-2.5">
+                  {pedido.itens.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-start justify-between gap-3 text-sm"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium text-white">
+                          <span className="text-emerald-400">
+                            {item.quantidade}x
+                          </span>{" "}
+                          {item.produto_nome}
+                        </p>
+                        {item.adicionais_selecionados.length > 0 ? (
+                          <p className="mt-0.5 text-xs text-slate-400">
+                            +{" "}
+                            {item.adicionais_selecionados
+                              .map((a) => a.nome)
+                              .join(", ")}
+                          </p>
+                        ) : null}
+                        {item.observacao_item ? (
+                          <p className="mt-0.5 text-xs italic text-amber-300/90">
+                            Obs: {item.observacao_item}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 font-medium text-slate-200">
+                        {formatCurrencyBRL(item.subtotal)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs text-slate-400">
+                  <span>
+                    {new Date(pedido.created_at).toLocaleTimeString("pt-BR", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                  <span className="font-semibold text-white">
+                    {formatCurrencyBRL(totalPedido)}
+                  </span>
+                </div>
+              </article>
+            );
+          })
+        )}
+      </section>
+    </div>
+  );
+}

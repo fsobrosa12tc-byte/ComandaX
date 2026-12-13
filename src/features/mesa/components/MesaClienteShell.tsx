@@ -1,0 +1,427 @@
+"use client";
+
+import {
+  BellRing,
+  CheckCircle2,
+  Receipt,
+  Send,
+  ShoppingBag,
+  UtensilsCrossed,
+} from "lucide-react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import {
+  chamarGarcomAction,
+  enviarPedidoMesaAction,
+  solicitarAberturaMesaAction,
+  solicitarFechamentoMesaAction,
+} from "../actions";
+import { formatCurrencyBRL } from "../format";
+import { useMesaRealtime } from "../hooks/use-mesa-realtime";
+import type {
+  ItemCarrinhoLocal,
+  MesaBootstrapData,
+  ModoFechamentoConta,
+  ProdutoComAdicionais,
+} from "../types";
+import { CardapioTab } from "./CardapioTab";
+import { FechamentoDrawer } from "./FechamentoDrawer";
+import { MinhaComandaTab } from "./MinhaComandaTab";
+import { ProdutoDrawer } from "./ProdutoDrawer";
+import { TravaAntiTrote } from "./TravaAntiTrote";
+import { UpsellChefCard } from "./UpsellChefCard";
+
+const STORAGE_NAME_KEY = "comandax_cliente_primeiro_nome";
+
+type ActiveTab = "cardapio" | "comanda";
+
+interface MesaClienteShellProps {
+  initialData: MesaBootstrapData;
+}
+
+export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
+  const {
+    mesa,
+    sessaoAtiva,
+    aberturaSolicitada,
+    setAberturaSolicitada,
+    produtos,
+    pedidos,
+    syncPedidosSessao,
+    broadcastFechamentoCaixa,
+  } = useMesaRealtime({
+    restauranteId: initialData.restaurante.id,
+    initialMesa: initialData.mesa,
+    initialSessao: initialData.sessaoAtiva,
+    initialAberturaSolicitada: initialData.aberturaSolicitada,
+    initialProdutos: initialData.produtos,
+    initialPedidos: initialData.pedidos,
+  });
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>("cardapio");
+  const [selectedProduto, setSelectedProduto] =
+    useState<ProdutoComAdicionais | null>(null);
+  const [carrinho, setCarrinho] = useState<ItemCarrinhoLocal[]>([]);
+  const [clienteNome, setClienteNome] = useState("");
+  const [fechamentoOpen, setFechamentoOpen] = useState(false);
+  const [fechamentoSolicitado, setFechamentoSolicitado] = useState(
+    initialData.mesa.status === "fechamento_solicitado"
+  );
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_NAME_KEY);
+      if (saved) setClienteNome(saved);
+    } catch {
+      // Ignore storage access errors in private mode.
+    }
+  }, []);
+
+  const handleClienteNomeChange = (nome: string) => {
+    setClienteNome(nome);
+    try {
+      window.localStorage.setItem(STORAGE_NAME_KEY, nome);
+    } catch {
+      // Ignore storage errors.
+    }
+  };
+
+  const showToast = (message: string) => {
+    setToastMessage(message);
+    window.setTimeout(() => {
+      setToastMessage((current) => (current === message ? null : current));
+    }, 3500);
+  };
+
+  const subtotalComanda = useMemo(
+    () =>
+      pedidos
+        .filter((p) => p.status !== "cancelado")
+        .reduce(
+          (acc, pedido) =>
+            acc + pedido.itens.reduce((sum, item) => sum + item.subtotal, 0),
+          0
+        ),
+    [pedidos]
+  );
+
+  const totalCarrinho = useMemo(
+    () =>
+      carrinho.reduce(
+        (acc, item) => acc + item.precoUnitarioComAdicionais * item.quantidade,
+        0
+      ),
+    [carrinho]
+  );
+
+  const qtdItensCarrinho = useMemo(
+    () => carrinho.reduce((acc, item) => acc + item.quantidade, 0),
+    [carrinho]
+  );
+
+  const isBloqueada =
+    !sessaoAtiva ||
+    mesa.status === "livre" ||
+    mesa.status === "aguardando_abertura";
+
+  const handleSolicitarAbertura = () => {
+    setErrorMessage(null);
+    startTransition(async () => {
+      const result = await solicitarAberturaMesaAction({
+        restauranteId: initialData.restaurante.id,
+        mesaId: mesa.id,
+      });
+
+      if (!result.ok) {
+        setErrorMessage(result.error ?? "Erro ao solicitar abertura.");
+        return;
+      }
+
+      setAberturaSolicitada(true);
+    });
+  };
+
+  const handleAdicionarAoCarrinho = (item: ItemCarrinhoLocal) => {
+    setCarrinho((prev) => [...prev, item]);
+    setSelectedProduto(null);
+    showToast(`${item.quantidade}x ${item.produtoNome} pronto para enviar!`);
+  };
+
+  const handleAdicionarUpsellOneClick = (produto: ProdutoComAdicionais) => {
+    setCarrinho((prev) => [
+      ...prev,
+      {
+        localId: `${produto.id}-ia-${Date.now()}`,
+        produtoId: produto.id,
+        produtoNome: produto.nome,
+        precoBase: produto.preco,
+        quantidade: 1,
+        adicionais: [],
+        observacaoItem: "",
+        precoUnitarioComAdicionais: produto.preco,
+        origemIaUpsell: true,
+      },
+    ]);
+    showToast(`Chef IA: ${produto.nome} adicionado com 1 clique!`);
+  };
+
+  const handleEnviarPedido = () => {
+    if (!sessaoAtiva || carrinho.length === 0) return;
+    setErrorMessage(null);
+
+    const possuiConversaoIa = carrinho.some((item) => item.origemIaUpsell);
+
+    startTransition(async () => {
+      const result = await enviarPedidoMesaAction({
+        restauranteId: initialData.restaurante.id,
+        mesaId: mesa.id,
+        sessaoMesaId: sessaoAtiva.id,
+        clienteNomeOpcional: clienteNome || null,
+        origemIaUpsell: possuiConversaoIa,
+        itens: carrinho.map((item) => ({
+          produtoId: item.produtoId,
+          quantidade: item.quantidade,
+          adicionalItemIds: item.adicionais.map((a) => a.item_id),
+          observacaoItem: item.observacaoItem || undefined,
+        })),
+      });
+
+      if (!result.ok) {
+        setErrorMessage(result.error ?? "Não foi possível enviar o pedido.");
+        return;
+      }
+
+      setCarrinho([]);
+      await syncPedidosSessao(sessaoAtiva.id);
+      setActiveTab("comanda");
+      showToast("Pedido enviado para a cozinha!");
+    });
+  };
+
+  const handleChamarGarcom = () => {
+    if (!sessaoAtiva) return;
+    setErrorMessage(null);
+
+    startTransition(async () => {
+      const result = await chamarGarcomAction({
+        restauranteId: initialData.restaurante.id,
+        mesaId: mesa.id,
+        sessaoMesaId: sessaoAtiva.id,
+      });
+
+      if (!result.ok) {
+        setErrorMessage(result.error ?? "Não foi possível chamar o garçom.");
+        return;
+      }
+
+      showToast("Garçom chamado! Já estamos indo até a sua mesa.");
+    });
+  };
+
+  const handleConfirmarFechamento = (payload: {
+    modoFechamento: ModoFechamentoConta;
+    qtdPessoasDivisao?: number;
+    valorIndividualCalculado?: number;
+    itensSelecionados?: Array<{
+      pedidoItemId: string;
+      produtoNome: string;
+      fracaoDivisao: number;
+      valorParcela: number;
+    }>;
+  }) => {
+    if (!sessaoAtiva) return;
+    setErrorMessage(null);
+
+    startTransition(async () => {
+      const result = await solicitarFechamentoMesaAction({
+        restauranteId: initialData.restaurante.id,
+        mesaId: mesa.id,
+        sessaoMesaId: sessaoAtiva.id,
+        modoFechamento: payload.modoFechamento,
+        qtdPessoasDivisao: payload.qtdPessoasDivisao,
+      });
+
+      if (!result.ok) {
+        setErrorMessage(result.error ?? "Erro ao solicitar fechamento.");
+        return;
+      }
+
+      await broadcastFechamentoCaixa({
+        restauranteId: initialData.restaurante.id,
+        mesaId: mesa.id,
+        mesaNumero: mesa.numero_identificador,
+        sessaoMesaId: sessaoAtiva.id,
+        modoFechamento: payload.modoFechamento,
+        qtdPessoasDivisao: payload.qtdPessoasDivisao,
+        valorTotalMesa: subtotalComanda,
+        valorIndividualCalculado: payload.valorIndividualCalculado,
+        itensSelecionados: payload.itensSelecionados,
+        solicitadoEm: new Date().toISOString(),
+      });
+
+      setFechamentoSolicitado(true);
+      setFechamentoOpen(false);
+      showToast("Caixa notificado com a sua forma de divisão!");
+    });
+  };
+
+  if (isBloqueada) {
+    return (
+      <TravaAntiTrote
+        restaurante={initialData.restaurante}
+        mesa={mesa}
+        aberturaSolicitada={aberturaSolicitada}
+        isSubmitting={isPending}
+        errorMessage={errorMessage}
+        onSolicitarAbertura={handleSolicitarAbertura}
+      />
+    );
+  }
+
+  return (
+    <div className="relative flex min-h-screen flex-col bg-[#090E1A] pb-36 text-slate-50">
+      {toastMessage ? (
+        <div
+          role="status"
+          className="fixed left-1/2 top-4 z-50 flex w-[calc(100%-2rem)] max-w-[396px] -translate-x-1/2 items-center gap-2 rounded-xl border border-emerald-500/40 bg-[#111827] px-4 py-3 text-xs font-medium text-emerald-300 shadow-xl"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>{toastMessage}</span>
+        </div>
+      ) : null}
+
+      {errorMessage ? (
+        <div
+          role="alert"
+          className="mx-4 mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
+        >
+          {errorMessage}
+        </div>
+      ) : null}
+
+      {activeTab === "cardapio" ? (
+        <CardapioTab
+          categorias={initialData.categorias}
+          produtos={produtos}
+          mesaNumero={mesa.numero_identificador}
+          restauranteNome={initialData.restaurante.nome}
+          onSelectProduto={setSelectedProduto}
+        />
+      ) : (
+        <MinhaComandaTab
+          mesaNumero={mesa.numero_identificador}
+          pedidos={pedidos}
+          subtotalAcumulado={subtotalComanda}
+          fechamentoSolicitado={fechamentoSolicitado}
+          onAbrirFechamento={() => setFechamentoOpen(true)}
+        />
+      )}
+
+      {/* Botão flutuante Chamar Garçom */}
+      <button
+        type="button"
+        disabled={isPending}
+        onClick={handleChamarGarcom}
+        aria-label="Chamar Garçom"
+        className={`fixed right-4 z-30 flex h-12 items-center gap-2 rounded-full border border-amber-500/40 bg-[#111827]/95 px-4 text-xs font-semibold text-amber-300 shadow-lg shadow-slate-950/60 backdrop-blur-md transition-transform active:scale-95 ${
+          qtdItensCarrinho > 0 ? "bottom-36" : "bottom-20"
+        }`}
+      >
+        <BellRing className="h-4 w-4 text-amber-400" />
+        <span>Chamar Garçom</span>
+      </button>
+
+      {/* Barra fixa inferior (Thumb Zone): Sugestão IA + Envio rápido + Navegação */}
+      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-[428px] border-t border-slate-800 bg-[#090E1A]/95 backdrop-blur-md">
+        {qtdItensCarrinho > 0 ? (
+          <>
+            <UpsellChefCard
+              restauranteId={initialData.restaurante.id}
+              iaUpsellAtiva={initialData.restaurante.ia_upsell_ativa}
+              carrinho={carrinho}
+              produtos={produtos}
+              categorias={initialData.categorias}
+              onAddOneClick={handleAdicionarUpsellOneClick}
+            />
+            <div className="border-b border-slate-800/80 px-4 py-2.5">
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={handleEnviarPedido}
+                className="flex min-h-12 w-full items-center justify-between rounded-xl bg-emerald-500 px-4 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition-colors active:bg-emerald-400 disabled:opacity-60"
+              >
+                <span className="flex items-center gap-2">
+                  <ShoppingBag className="h-4 w-4" />
+                  <span>
+                    {isPending
+                      ? "Enviando pedido..."
+                      : `Enviar Pedido (${qtdItensCarrinho})`}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span>{formatCurrencyBRL(totalCarrinho)}</span>
+                  <Send className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            </div>
+          </>
+        ) : null}
+
+        <nav
+          aria-label="Navegação da mesa"
+          className="grid grid-cols-2 px-2 py-2"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveTab("cardapio")}
+            className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-xs font-medium transition-colors ${
+              activeTab === "cardapio"
+                ? "text-emerald-400"
+                : "text-slate-400"
+            }`}
+          >
+            <UtensilsCrossed className="h-5 w-5" />
+            <span>Cardápio</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("comanda")}
+            className={`relative flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl text-xs font-medium transition-colors ${
+              activeTab === "comanda" ? "text-cyan-400" : "text-slate-400"
+            }`}
+          >
+            <Receipt className="h-5 w-5" />
+            <span>
+              Minha Comanda
+              {pedidos.length > 0 ? ` (${pedidos.length})` : ""}
+            </span>
+          </button>
+        </nav>
+      </div>
+
+      {selectedProduto ? (
+        <ProdutoDrawer
+          produto={selectedProduto}
+          clienteNome={clienteNome}
+          onChangeClienteNome={handleClienteNomeChange}
+          onClose={() => setSelectedProduto(null)}
+          onConfirm={handleAdicionarAoCarrinho}
+        />
+      ) : null}
+
+      {fechamentoOpen ? (
+        <FechamentoDrawer
+          mesaNumero={mesa.numero_identificador}
+          pedidos={pedidos}
+          totalMesa={subtotalComanda}
+          isSubmitting={isPending}
+          onClose={() => setFechamentoOpen(false)}
+          onConfirm={handleConfirmarFechamento}
+        />
+      ) : null}
+    </div>
+  );
+}
