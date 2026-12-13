@@ -21,13 +21,18 @@ function parseAdicionais(raw: Json): AdicionalSelecionado[] {
       !Array.isArray(entry) &&
       typeof entry.nome === "string"
     ) {
+      const preco =
+        typeof entry.preco_adicional === "number"
+          ? entry.preco_adicional
+          : typeof entry.preco_acrescimo === "number"
+            ? entry.preco_acrescimo
+            : 0;
       parsed.push({
         grupo_id: typeof entry.grupo_id === "string" ? entry.grupo_id : "",
         grupo_nome: typeof entry.grupo_nome === "string" ? entry.grupo_nome : "",
         item_id: typeof entry.item_id === "string" ? entry.item_id : "",
         nome: entry.nome,
-        preco_acrescimo:
-          typeof entry.preco_acrescimo === "number" ? entry.preco_acrescimo : 0,
+        preco_adicional: preco,
       });
     }
   }
@@ -77,6 +82,7 @@ export async function loadMesaBootstrap(
     categoriasResult,
     produtosResult,
     gruposResult,
+    produtoGruposResult,
     itensAdicionaisResult,
   ] = await Promise.all([
     mesa.sessao_atual_id
@@ -108,22 +114,23 @@ export async function loadMesaBootstrap(
     supabase
       .from("produtos")
       .select(
-        "id, restaurante_id, categoria_id, nome, descricao, preco, imagem_url, disponivel, destino_impressao, tags_combinacao, ordem"
+        "id, restaurante_id, categoria_id, nome, descricao, preco, foto_url, disponivel, setor_impressao, tags_ia, ordem"
       )
       .eq("restaurante_id", restaurante.id)
       .order("ordem", { ascending: true }),
     supabase
       .from("grupos_adicionais")
-      .select("id, produto_id, nome, min_escolhas, max_escolhas, ordem")
+      .select("id, nome, min_escolhas, max_escolhas")
+      .eq("restaurante_id", restaurante.id),
+    supabase
+      .from("produto_grupos_adicionais")
+      .select("produto_id, grupo_id, ordem")
       .eq("restaurante_id", restaurante.id)
       .order("ordem", { ascending: true }),
     supabase
       .from("itens_adicionais")
-      .select(
-        "id, grupo_adicional_id, nome, preco_acrescimo, disponivel, ordem"
-      )
-      .eq("restaurante_id", restaurante.id)
-      .order("ordem", { ascending: true }),
+      .select("id, grupo_id, nome, preco_adicional, disponivel")
+      .eq("restaurante_id", restaurante.id),
   ]);
 
   const sessaoAtiva = sessaoResult.data ?? null;
@@ -132,28 +139,40 @@ export async function loadMesaBootstrap(
 
   const itensPorGrupo = new Map<string, ItemAdicionalPublico[]>();
   for (const item of itensAdicionaisResult.data ?? []) {
-    const list = itensPorGrupo.get(item.grupo_adicional_id) ?? [];
+    const list = itensPorGrupo.get(item.grupo_id) ?? [];
     list.push({
       ...item,
-      preco_acrescimo: Number(item.preco_acrescimo),
+      preco_adicional: Number(item.preco_adicional),
     });
-    itensPorGrupo.set(item.grupo_adicional_id, list);
+    itensPorGrupo.set(item.grupo_id, list);
   }
 
+  const grupoById = new Map(
+    (gruposResult.data ?? []).map((g) => [g.id, g])
+  );
+
   const gruposPorProduto = new Map<string, GrupoAdicionalComItens[]>();
-  for (const grupo of gruposResult.data ?? []) {
-    const list = gruposPorProduto.get(grupo.produto_id) ?? [];
+  for (const link of produtoGruposResult.data ?? []) {
+    const grupo = grupoById.get(link.grupo_id);
+    if (!grupo) continue;
+    const list = gruposPorProduto.get(link.produto_id) ?? [];
     list.push({
-      ...grupo,
+      id: grupo.id,
+      produto_id: link.produto_id,
+      nome: grupo.nome,
+      min_escolhas: grupo.min_escolhas,
+      max_escolhas: grupo.max_escolhas,
+      ordem: link.ordem,
       itens: itensPorGrupo.get(grupo.id) ?? [],
     });
-    gruposPorProduto.set(grupo.produto_id, list);
+    gruposPorProduto.set(link.produto_id, list);
   }
 
   const produtos: ProdutoComAdicionais[] = (produtosResult.data ?? []).map(
     (prod) => ({
       ...prod,
       preco: Number(prod.preco),
+      tags_ia: prod.tags_ia ?? [],
       grupos_adicionais: gruposPorProduto.get(prod.id) ?? [],
     })
   );
@@ -165,7 +184,7 @@ export async function loadMesaBootstrap(
     const { data: pedidosRows } = await supabase
       .from("pedidos")
       .select(
-        "id, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, origem_ia_upsell, status, observacoes, created_at"
+        "id, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
       )
       .eq("restaurante_id", restaurante.id)
       .eq("sessao_mesa_id", sessaoAtiva.id)
@@ -178,7 +197,7 @@ export async function loadMesaBootstrap(
       const { data: itensRows } = await supabase
         .from("pedido_itens")
         .select(
-          "id, pedido_id, produto_id, quantidade, preco_unitario, adicionais_selecionados, observacao_item, subtotal, created_at"
+          "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, adicionais_selecionados, observacao, origem_ia_upsell, subtotal, created_at"
         )
         .eq("restaurante_id", restaurante.id)
         .in("pedido_id", pedidoIds)
@@ -190,11 +209,15 @@ export async function loadMesaBootstrap(
           id: row.id,
           pedido_id: row.pedido_id,
           produto_id: row.produto_id,
-          produto_nome: nomeProdutoPorId.get(row.produto_id) ?? "Item",
+          produto_nome:
+            row.nome_produto_snapshot ||
+            nomeProdutoPorId.get(row.produto_id) ||
+            "Item",
           quantidade: row.quantidade,
           preco_unitario: Number(row.preco_unitario),
           adicionais_selecionados: parseAdicionais(row.adicionais_selecionados),
-          observacao_item: row.observacao_item,
+          observacao: row.observacao,
+          origem_ia_upsell: row.origem_ia_upsell,
           subtotal: Number(row.subtotal),
           created_at: row.created_at,
         });
@@ -202,10 +225,14 @@ export async function loadMesaBootstrap(
       }
     }
 
-    pedidos = (pedidosRows ?? []).map((p) => ({
-      ...p,
-      itens: itensPorPedido.get(p.id) ?? [],
-    }));
+    pedidos = (pedidosRows ?? []).map((p) => {
+      const itens = itensPorPedido.get(p.id) ?? [];
+      return {
+        ...p,
+        origem_ia_upsell: itens.some((i) => i.origem_ia_upsell),
+        itens,
+      };
+    });
   }
 
   const categorias: CategoriaPublica[] = categoriasResult.data ?? [];

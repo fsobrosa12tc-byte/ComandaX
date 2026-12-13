@@ -62,7 +62,7 @@ export function ProdutoDrawer({
             grupo_nome: grupo.nome,
             item_id: item.id,
             nome: item.nome,
-            preco_acrescimo: item.preco_acrescimo,
+            preco_adicional: item.preco_adicional,
           });
         }
       }
@@ -79,7 +79,7 @@ export function ProdutoDrawer({
 
   const somaAdicionais = useMemo(
     () =>
-      adicionaisSelecionados.reduce((acc, item) => acc + item.preco_acrescimo, 0),
+      adicionaisSelecionados.reduce((acc, item) => acc + item.preco_adicional, 0),
     [adicionaisSelecionados]
   );
 
@@ -126,9 +126,9 @@ export function ProdutoDrawer({
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
           <div className="flex items-center gap-3.5">
             <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-[#111827]">
-              {produto.imagem_url ? (
+              {produto.foto_url ? (
                 <Image
-                  src={produto.imagem_url}
+                  src={produto.foto_url}
                   alt={produto.nome}
                   fill
                   sizes="80px"
@@ -220,9 +220,9 @@ export function ProdutoDrawer({
                             </span>
                             <span>{item.nome}</span>
                           </div>
-                          {item.preco_acrescimo > 0 ? (
+                          {item.preco_adicional > 0 ? (
                             <span className="text-xs font-medium text-emerald-400">
-                              +{formatCurrencyBRL(item.preco_acrescimo)}
+                              +{formatCurrencyBRL(item.preco_adicional)}
                             </span>
                           ) : null}
                         </button>

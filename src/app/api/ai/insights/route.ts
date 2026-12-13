@@ -19,13 +19,13 @@ async function collectTenantMetrics(
   const [pedidosRes, itensRes, sessoesRes, produtosRes] = await Promise.all([
     supabase
       .from("pedidos")
-      .select("id, origem_ia_upsell, status, created_at")
+      .select("id, status, created_at")
       .eq("restaurante_id", restauranteId)
       .neq("status", "cancelado")
       .gte("created_at", sinceIso),
     supabase
       .from("pedido_itens")
-      .select("produto_id, quantidade, subtotal")
+      .select("pedido_id, produto_id, quantidade, subtotal, origem_ia_upsell")
       .eq("restaurante_id", restauranteId)
       .gte("created_at", sinceIso),
     supabase
@@ -49,13 +49,24 @@ async function collectTenantMetrics(
 
   // Horários de pico
   const porHora = new Map<number, number>();
-  let pedidosComIaUpsell = 0;
+  const pedidosComIaSet = new Set(
+    itens.filter((i) => i.origem_ia_upsell).map((i) => i.pedido_id)
+  );
+  const pedidosComIaUpsell = pedidos.filter((p) =>
+    pedidosComIaSet.has(p.id)
+  ).length;
+
+  const saoPauloHourFormatter = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    hour12: false,
+  });
 
   for (const pedido of pedidos) {
-    if (pedido.origem_ia_upsell) {
-      pedidosComIaUpsell += 1;
-    }
-    const hour = new Date(pedido.created_at).getHours();
+    const parsedHour = Number(
+      saoPauloHourFormatter.format(new Date(pedido.created_at))
+    );
+    const hour = Number.isFinite(parsedHour) ? parsedHour % 24 : 0;
     porHora.set(hour, (porHora.get(hour) ?? 0) + 1);
   }
 

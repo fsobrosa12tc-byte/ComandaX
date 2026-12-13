@@ -167,14 +167,6 @@ export async function POST(request: Request) {
     restauranteId = createdRest.id;
   }
 
-  // Registra assinatura inicial correspondente
-  await admin.from("assinaturas").insert({
-    restaurante_id: restauranteId,
-    plano: planoConfig.plano,
-    valor_mensal: planoConfig.valor_mensal,
-    status: planoConfig.status_assinatura,
-  });
-
   // Vincula o usuário logado como owner em equipe_usuarios
   const metadata = user.user_metadata as
     | { full_name?: string; name?: string }

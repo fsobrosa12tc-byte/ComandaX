@@ -41,7 +41,7 @@ export type ChamadoOperacional = Pick<
 
 export type ProdutoAssistido = Pick<
   Tables<"produtos">,
-  "id" | "nome" | "preco" | "disponivel" | "destino_impressao"
+  "id" | "nome" | "preco" | "disponivel" | "setor_impressao"
 >;
 
 export interface PedidoResumoCaixa {
@@ -58,7 +58,7 @@ export interface PedidoResumoCaixa {
     quantidade: number;
     preco_unitario: number;
     subtotal: number;
-    observacao_item: string | null;
+    observacao: string | null;
   }>;
 }
 

@@ -89,23 +89,22 @@ export type ProdutoAdmin = Pick<
   | "nome"
   | "descricao"
   | "preco"
-  | "imagem_url"
+  | "foto_url"
   | "disponivel"
-  | "destino_impressao"
-  | "tags_combinacao"
+  | "setor_impressao"
+  | "tags_ia"
   | "ordem"
 >;
 
 export interface GrupoAdicionalAdmin {
   id: string;
-  produto_id: string;
   nome: string;
   min_escolhas: number;
   max_escolhas: number;
   itens: Array<{
     id: string;
     nome: string;
-    preco_acrescimo: number;
+    preco_adicional: number;
     disponivel: boolean;
   }>;
 }
@@ -129,13 +128,14 @@ export interface MesasAdminBootstrapData {
 
 export type MembroEquipeAdmin = Pick<
   Tables<"equipe_usuarios">,
-  "id" | "user_id" | "role" | "ativo" | "created_at"
+  "id" | "user_id" | "nome" | "email" | "role" | "ativo" | "created_at"
 >;
 
-export type AssinaturaAdmin = Pick<
-  Tables<"assinaturas">,
-  "id" | "plano" | "valor_mensal" | "status" | "inicio_em" | "fim_em"
->;
+export interface AssinaturaAdmin {
+  plano: PlanoComandax;
+  status: string;
+  renovacaoEm: string | null;
+}
 
 export interface EquipePlanosBootstrapData {
   staff: AdminStaffContext;

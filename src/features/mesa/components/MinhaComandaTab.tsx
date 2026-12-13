@@ -162,9 +162,9 @@ export function MinhaComandaTab({
                               .join(", ")}
                           </p>
                         ) : null}
-                        {item.observacao_item ? (
+                        {item.observacao ? (
                           <p className="mt-0.5 text-xs italic text-amber-300/90">
-                            Obs: {item.observacao_item}
+                            Obs: {item.observacao}
                           </p>
                         ) : null}
                       </div>
@@ -178,6 +178,7 @@ export function MinhaComandaTab({
                 <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs text-slate-400">
                   <span>
                     {new Date(pedido.created_at).toLocaleTimeString("pt-BR", {
+                      timeZone: "America/Sao_Paulo",
                       hour: "2-digit",
                       minute: "2-digit",
                     })}

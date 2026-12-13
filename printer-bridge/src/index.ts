@@ -89,7 +89,8 @@ async function processPrintJob(job: FilaImpressaoRow): Promise<void> {
       .update({
         status: "impresso",
         tentativas: job.tentativas + 1,
-        erro_mensagem: null,
+        erro_detalhe: null,
+        impresso_em: new Date().toISOString(),
       })
       .eq("id", job.id)
       .eq("restaurante_id", RESTAURANTE_ID);
@@ -116,7 +117,7 @@ async function processPrintJob(job: FilaImpressaoRow): Promise<void> {
       .update({
         status: "erro",
         tentativas: job.tentativas + 1,
-        erro_mensagem: message.slice(0, 300),
+        erro_detalhe: message.slice(0, 300),
       })
       .eq("id", job.id)
       .eq("restaurante_id", RESTAURANTE_ID);

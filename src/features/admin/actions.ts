@@ -75,9 +75,9 @@ export async function salvarProdutoAction(input: {
     nome,
     descricao: input.descricao?.trim() || null,
     preco: Math.max(0, Number(input.preco.toFixed(2))),
-    imagem_url: input.imagemUrl?.trim() || null,
-    destino_impressao: input.destinoImpressao,
-    tags_combinacao: input.tagsCombinacao
+    foto_url: input.imagemUrl?.trim() || null,
+    setor_impressao: input.destinoImpressao,
+    tags_ia: input.tagsCombinacao
       .map((t) => t.trim().toLowerCase())
       .filter(Boolean),
   };
@@ -92,7 +92,7 @@ export async function salvarProdutoAction(input: {
 
   const { data, error } = await query
     .select(
-      "id, categoria_id, nome, descricao, preco, imagem_url, disponivel, destino_impressao, tags_combinacao, ordem"
+      "id, categoria_id, nome, descricao, preco, foto_url, disponivel, setor_impressao, tags_ia, ordem"
     )
     .single();
 
@@ -160,13 +160,14 @@ export async function criarGrupoAdicionalAction(input: {
   if (!staff) return { ok: false, error: "Sem permissão administrativa." };
 
   const supabase = await createServerSupabaseClient();
+  const minEsc = Math.max(0, input.minEscolhas);
   const { data, error } = await supabase
     .from("grupos_adicionais")
     .insert({
       restaurante_id: staff.restauranteId,
-      produto_id: input.produtoId,
       nome: input.nome.trim(),
-      min_escolhas: Math.max(0, input.minEscolhas),
+      obrigatorio: minEsc > 0,
+      min_escolhas: minEsc,
       max_escolhas: Math.max(1, input.maxEscolhas),
     })
     .select("id")
@@ -174,6 +175,18 @@ export async function criarGrupoAdicionalAction(input: {
 
   if (error || !data) {
     return { ok: false, error: "Erro ao criar grupo de adicionais." };
+  }
+
+  if (input.produtoId) {
+    await supabase.from("produto_grupos_adicionais").upsert(
+      {
+        produto_id: input.produtoId,
+        grupo_id: data.id,
+        restaurante_id: staff.restauranteId,
+        ordem: 1,
+      },
+      { onConflict: "produto_id,grupo_id" }
+    );
   }
 
   revalidatePath("/painel/admin/cardapio");
@@ -193,9 +206,9 @@ export async function criarItemAdicionalAction(input: {
     .from("itens_adicionais")
     .insert({
       restaurante_id: staff.restauranteId,
-      grupo_adicional_id: input.grupoAdicionalId,
+      grupo_id: input.grupoAdicionalId,
       nome: input.nome.trim(),
-      preco_acrescimo: Math.max(0, Number(input.precoAcrescimo.toFixed(2))),
+      preco_adicional: Math.max(0, Number(input.precoAcrescimo.toFixed(2))),
       disponivel: true,
     })
     .select("id")
@@ -284,6 +297,8 @@ export async function excluirMesaAction(input: {
 
 export async function vincularMembroEquipeAction(input: {
   userId: string;
+  nome: string;
+  email: string;
   role: RoleEquipe;
 }): Promise<AdminActionResult> {
   const staff = await getAdminStaffContext(["owner", "gerente"]);
@@ -297,6 +312,8 @@ export async function vincularMembroEquipeAction(input: {
   const { error } = await supabase.from("equipe_usuarios").insert({
     restaurante_id: staff.restauranteId,
     user_id: input.userId.trim(),
+    nome: input.nome.trim() || "Colaborador",
+    email: input.email.trim() || "equipe@comandax.com.br",
     role: input.role,
     ativo: true,
   });

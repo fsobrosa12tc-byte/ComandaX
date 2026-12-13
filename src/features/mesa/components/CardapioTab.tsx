@@ -140,9 +140,9 @@ export function CardapioTab({
                 }`}
               >
                 <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-slate-900">
-                  {produto.imagem_url ? (
+                  {produto.foto_url ? (
                     <Image
-                      src={produto.imagem_url}
+                      src={produto.foto_url}
                       alt={produto.nome}
                       fill
                       sizes="96px"

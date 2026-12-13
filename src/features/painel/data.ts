@@ -95,7 +95,7 @@ export async function loadSalaoBootstrap(): Promise<SalaoBootstrapData | null> {
       .order("created_at", { ascending: true }),
     supabase
       .from("produtos")
-      .select("id, nome, preco, disponivel, destino_impressao")
+      .select("id, nome, preco, disponivel, setor_impressao")
       .eq("restaurante_id", staff.restauranteId)
       .eq("disponivel", true)
       .order("nome", { ascending: true }),
@@ -183,7 +183,7 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
       const { data: itensRows } = await supabase
         .from("pedido_itens")
         .select(
-          "id, pedido_id, produto_id, quantidade, preco_unitario, subtotal, observacao_item"
+          "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao"
         )
         .eq("restaurante_id", staff.restauranteId)
         .in("pedido_id", pedidoIds);
@@ -193,11 +193,14 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
         list.push({
           id: row.id,
           produto_id: row.produto_id,
-          produto_nome: nomeProdutoMap.get(row.produto_id) ?? "Item",
+          produto_nome:
+            row.nome_produto_snapshot ||
+            nomeProdutoMap.get(row.produto_id) ||
+            "Item",
           quantidade: row.quantidade,
           preco_unitario: Number(row.preco_unitario),
           subtotal: Number(row.subtotal),
-          observacao_item: row.observacao_item,
+          observacao: row.observacao,
         });
         itensPorPedido.set(row.pedido_id, list);
       }

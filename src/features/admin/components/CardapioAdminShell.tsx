@@ -496,7 +496,7 @@ export function CardapioAdminShell({ initialData }: CardapioAdminShellProps) {
                         {produto.nome}
                       </p>
                       <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-cyan-300">
-                        {produto.destino_impressao}
+                        {produto.setor_impressao}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-emerald-400">

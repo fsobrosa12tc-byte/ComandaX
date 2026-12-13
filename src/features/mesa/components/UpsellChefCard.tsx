@@ -69,7 +69,7 @@ export function UpsellChefCard({
         nome: item.produtoNome,
         preco: item.precoBase,
         quantidade: item.quantidade,
-        tagsCombinacao: produtoMap.get(item.produtoId)?.tags_combinacao ?? [],
+        tagsCombinacao: produtoMap.get(item.produtoId)?.tags_ia ?? [],
       })),
       produtosDisponiveis: produtos
         .filter((p) => p.disponivel)
@@ -79,9 +79,9 @@ export function UpsellChefCard({
           nome: p.nome,
           preco: p.preco,
           categoriaNome: categoriaNomeMap.get(p.categoria_id),
-          destinoImpressao: p.destino_impressao,
-          tagsCombinacao: p.tags_combinacao,
-          imagemUrl: p.imagem_url,
+          destinoImpressao: p.setor_impressao,
+          tagsCombinacao: p.tags_ia,
+          imagemUrl: p.foto_url,
         })),
     };
 

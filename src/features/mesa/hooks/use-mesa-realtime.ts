@@ -25,8 +25,12 @@ function parseAdicionaisClient(raw: Json): AdicionalSelecionado[] {
       grupo_nome: typeof entry.grupo_nome === "string" ? entry.grupo_nome : "",
       item_id: typeof entry.item_id === "string" ? entry.item_id : "",
       nome: typeof entry.nome === "string" ? entry.nome : "",
-      preco_acrescimo:
-        typeof entry.preco_acrescimo === "number" ? entry.preco_acrescimo : 0,
+      preco_adicional:
+        typeof entry.preco_adicional === "number"
+          ? entry.preco_adicional
+          : typeof entry.preco_acrescimo === "number"
+            ? entry.preco_acrescimo
+            : 0,
     }));
 }
 
@@ -72,7 +76,7 @@ export function useMesaRealtime({
       const { data: pedidosRows } = await supabase
         .from("pedidos")
         .select(
-          "id, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, origem_ia_upsell, status, observacoes, created_at"
+          "id, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
         )
         .eq("restaurante_id", restauranteId)
         .eq("sessao_mesa_id", sessaoId)
@@ -87,7 +91,7 @@ export function useMesaRealtime({
         const { data: itensRows } = await supabase
           .from("pedido_itens")
           .select(
-            "id, pedido_id, produto_id, quantidade, preco_unitario, adicionais_selecionados, observacao_item, subtotal, created_at"
+            "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, adicionais_selecionados, observacao, origem_ia_upsell, subtotal, created_at"
           )
           .eq("restaurante_id", restauranteId)
           .in("pedido_id", pedidoIds)
@@ -100,13 +104,16 @@ export function useMesaRealtime({
             pedido_id: row.pedido_id,
             produto_id: row.produto_id,
             produto_nome:
-              produtosNomeMapRef.current.get(row.produto_id) ?? "Item",
+              row.nome_produto_snapshot ||
+              produtosNomeMapRef.current.get(row.produto_id) ||
+              "Item",
             quantidade: row.quantidade,
             preco_unitario: Number(row.preco_unitario),
             adicionais_selecionados: parseAdicionaisClient(
               row.adicionais_selecionados
             ),
-            observacao_item: row.observacao_item,
+            observacao: row.observacao,
+            origem_ia_upsell: row.origem_ia_upsell,
             subtotal: Number(row.subtotal),
             created_at: row.created_at,
           });
@@ -115,10 +122,14 @@ export function useMesaRealtime({
       }
 
       setPedidos(
-        pedidosRows.map((p) => ({
-          ...p,
-          itens: itensPorPedido.get(p.id) ?? [],
-        }))
+        pedidosRows.map((p) => {
+          const itens = itensPorPedido.get(p.id) ?? [];
+          return {
+            ...p,
+            origem_ia_upsell: itens.some((i) => i.origem_ia_upsell),
+            itens,
+          };
+        })
       );
     },
     [restauranteId, supabase]

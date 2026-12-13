@@ -6,8 +6,8 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
-export type PlanoComandax = "start" | "pro" | "enterprise";
-export type PlanoSaas = PlanoComandax;
+export type PlanoSaas = "start" | "pro" | "enterprise";
+export type PlanoComandax = PlanoSaas;
 export type StatusAssinatura = "trial" | "ativa" | "inadimplente" | "cancelada";
 export type RoleEquipe = "owner" | "gerente" | "garcom" | "caixa";
 export type StatusMesa =
@@ -15,12 +15,12 @@ export type StatusMesa =
   | "aguardando_abertura"
   | "ocupada"
   | "fechamento_solicitado";
-export type StatusSessaoMesa = "ativa" | "encerrada";
-export type StatusSessao = StatusSessaoMesa;
-export type ModoFechamentoConta = "integral" | "igualitario" | "por_itens";
-export type ModoFechamento = ModoFechamentoConta;
-export type MeioPagamentoCaixa = "credito" | "debito" | "pix" | "dinheiro";
-export type MeioPagamento = MeioPagamentoCaixa;
+export type StatusSessao = "ativa" | "encerrada";
+export type StatusSessaoMesa = StatusSessao;
+export type ModoFechamento = "integral" | "igualitario" | "por_itens";
+export type ModoFechamentoConta = ModoFechamento;
+export type MeioPagamento = "credito" | "debito" | "pix" | "dinheiro";
+export type MeioPagamentoCaixa = MeioPagamento;
 export type SetorImpressao = "cozinha" | "bar" | "copa";
 export type StatusPedido =
   | "recebido"
@@ -29,13 +29,13 @@ export type StatusPedido =
   | "entregue"
   | "cancelado";
 export type StatusImpressao = "pendente" | "impresso" | "erro";
-export type TipoChamadoGarcom =
+export type TipoChamado =
   | "abertura_mesa"
   | "atendimento"
   | "fechamento_conta";
-export type TipoChamado = TipoChamadoGarcom;
-export type StatusChamadoGarcom = "pendente" | "atendido";
-export type StatusChamado = StatusChamadoGarcom;
+export type TipoChamadoGarcom = TipoChamado;
+export type StatusChamado = "pendente" | "atendido";
+export type StatusChamadoGarcom = StatusChamado;
 
 export interface Database {
   public: {
@@ -45,17 +45,20 @@ export interface Database {
           id: string;
           nome: string;
           slug: string;
-          logo_url: string | null;
           cnpj_cpf: string | null;
           telefone: string | null;
-          cep: string | null;
-          endereco: string | null;
-          assinatura_status: string | null;
+          logo_url: string | null;
+          cor_primaria: string | null;
           ativo: boolean;
-          plano: PlanoComandax;
+          plano: PlanoSaas;
           limite_mesas: number;
           ia_upsell_ativa: boolean;
           multi_impressora_ativa: boolean;
+          assinatura_status: string;
+          assinatura_renovacao_em: string | null;
+          terminal_impressao_token: string | null;
+          endereco: string | null;
+          cep: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -63,17 +66,20 @@ export interface Database {
           id?: string;
           nome: string;
           slug: string;
-          logo_url?: string | null;
           cnpj_cpf?: string | null;
           telefone?: string | null;
-          cep?: string | null;
-          endereco?: string | null;
-          assinatura_status?: string | null;
+          logo_url?: string | null;
+          cor_primaria?: string | null;
           ativo?: boolean;
-          plano?: PlanoComandax;
+          plano?: PlanoSaas;
           limite_mesas?: number;
           ia_upsell_ativa?: boolean;
           multi_impressora_ativa?: boolean;
+          assinatura_status?: string;
+          assinatura_renovacao_em?: string | null;
+          terminal_impressao_token?: string | null;
+          endereco?: string | null;
+          cep?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -81,73 +87,32 @@ export interface Database {
           id?: string;
           nome?: string;
           slug?: string;
-          logo_url?: string | null;
           cnpj_cpf?: string | null;
           telefone?: string | null;
-          cep?: string | null;
-          endereco?: string | null;
-          assinatura_status?: string | null;
+          logo_url?: string | null;
+          cor_primaria?: string | null;
           ativo?: boolean;
-          plano?: PlanoComandax;
+          plano?: PlanoSaas;
           limite_mesas?: number;
           ia_upsell_ativa?: boolean;
           multi_impressora_ativa?: boolean;
+          assinatura_status?: string;
+          assinatura_renovacao_em?: string | null;
+          terminal_impressao_token?: string | null;
+          endereco?: string | null;
+          cep?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Relationships: [];
-      };
-      assinaturas: {
-        Row: {
-          id: string;
-          restaurante_id: string;
-          plano: PlanoComandax;
-          valor_mensal: number;
-          status: StatusAssinatura;
-          inicio_em: string;
-          fim_em: string | null;
-          created_at: string;
-          updated_at: string;
-        };
-        Insert: {
-          id?: string;
-          restaurante_id: string;
-          plano?: PlanoComandax;
-          valor_mensal: number;
-          status?: StatusAssinatura;
-          inicio_em?: string;
-          fim_em?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          restaurante_id?: string;
-          plano?: PlanoComandax;
-          valor_mensal?: number;
-          status?: StatusAssinatura;
-          inicio_em?: string;
-          fim_em?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "assinaturas_restaurante_id_fkey";
-            columns: ["restaurante_id"];
-            isOneToOne: false;
-            referencedRelation: "restaurantes";
-            referencedColumns: ["id"];
-          },
-        ];
       };
       equipe_usuarios: {
         Row: {
           id: string;
           restaurante_id: string;
           user_id: string;
-          nome: string | null;
-          email: string | null;
+          nome: string;
+          email: string;
           role: RoleEquipe;
           ativo: boolean;
           created_at: string;
@@ -157,8 +122,8 @@ export interface Database {
           id?: string;
           restaurante_id: string;
           user_id: string;
-          nome?: string | null;
-          email?: string | null;
+          nome: string;
+          email: string;
           role?: RoleEquipe;
           ativo?: boolean;
           created_at?: string;
@@ -168,8 +133,8 @@ export interface Database {
           id?: string;
           restaurante_id?: string;
           user_id?: string;
-          nome?: string | null;
-          email?: string | null;
+          nome?: string;
+          email?: string;
           role?: RoleEquipe;
           ativo?: boolean;
           created_at?: string;
@@ -193,6 +158,7 @@ export interface Database {
           qr_code_token: string;
           status: StatusMesa;
           sessao_atual_id: string | null;
+          ativa: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -203,6 +169,7 @@ export interface Database {
           qr_code_token?: string;
           status?: StatusMesa;
           sessao_atual_id?: string | null;
+          ativa?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -213,6 +180,7 @@ export interface Database {
           qr_code_token?: string;
           status?: StatusMesa;
           sessao_atual_id?: string | null;
+          ativa?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -224,13 +192,6 @@ export interface Database {
             referencedRelation: "restaurantes";
             referencedColumns: ["id"];
           },
-          {
-            foreignKeyName: "fk_mesas_sessao_atual";
-            columns: ["sessao_atual_id"];
-            isOneToOne: false;
-            referencedRelation: "sessoes_mesa";
-            referencedColumns: ["id"];
-          },
         ];
       };
       sessoes_mesa: {
@@ -239,45 +200,57 @@ export interface Database {
           restaurante_id: string;
           mesa_id: string;
           aberta_por_usuario_id: string | null;
+          encerrada_por_usuario_id: string | null;
+          status: StatusSessao;
+          modo_fechamento: ModoFechamento | null;
+          qtd_pessoas_divisao: number | null;
+          itens_selecionados_fechamento: Json | null;
+          subtotal: number;
+          desconto_gerencial: number;
+          acrescimo_gerencial: number;
+          valor_total: number;
+          meio_pagamento_caixa: MeioPagamento | null;
+          observacao_caixa: string | null;
           aberta_em: string;
           encerrada_em: string | null;
-          status: StatusSessaoMesa;
-          modo_fechamento: ModoFechamentoConta | null;
-          qtd_pessoas_divisao: number | null;
-          meio_pagamento_caixa: MeioPagamentoCaixa | null;
-          valor_total: number;
-          created_at: string;
-          updated_at: string;
         };
         Insert: {
           id?: string;
           restaurante_id: string;
           mesa_id: string;
           aberta_por_usuario_id?: string | null;
+          encerrada_por_usuario_id?: string | null;
+          status?: StatusSessao;
+          modo_fechamento?: ModoFechamento | null;
+          qtd_pessoas_divisao?: number | null;
+          itens_selecionados_fechamento?: Json | null;
+          subtotal?: number;
+          desconto_gerencial?: number;
+          acrescimo_gerencial?: number;
+          valor_total?: number;
+          meio_pagamento_caixa?: MeioPagamento | null;
+          observacao_caixa?: string | null;
           aberta_em?: string;
           encerrada_em?: string | null;
-          status?: StatusSessaoMesa;
-          modo_fechamento?: ModoFechamentoConta | null;
-          qtd_pessoas_divisao?: number | null;
-          meio_pagamento_caixa?: MeioPagamentoCaixa | null;
-          valor_total?: number;
-          created_at?: string;
-          updated_at?: string;
         };
         Update: {
           id?: string;
           restaurante_id?: string;
           mesa_id?: string;
           aberta_por_usuario_id?: string | null;
+          encerrada_por_usuario_id?: string | null;
+          status?: StatusSessao;
+          modo_fechamento?: ModoFechamento | null;
+          qtd_pessoas_divisao?: number | null;
+          itens_selecionados_fechamento?: Json | null;
+          subtotal?: number;
+          desconto_gerencial?: number;
+          acrescimo_gerencial?: number;
+          valor_total?: number;
+          meio_pagamento_caixa?: MeioPagamento | null;
+          observacao_caixa?: string | null;
           aberta_em?: string;
           encerrada_em?: string | null;
-          status?: StatusSessaoMesa;
-          modo_fechamento?: ModoFechamentoConta | null;
-          qtd_pessoas_divisao?: number | null;
-          meio_pagamento_caixa?: MeioPagamentoCaixa | null;
-          valor_total?: number;
-          created_at?: string;
-          updated_at?: string;
         };
         Relationships: [
           {
@@ -345,10 +318,11 @@ export interface Database {
           nome: string;
           descricao: string | null;
           preco: number;
-          imagem_url: string | null;
+          foto_url: string | null;
           disponivel: boolean;
-          destino_impressao: SetorImpressao;
-          tags_combinacao: string[];
+          setor_impressao: SetorImpressao;
+          sugerivel_ia: boolean;
+          tags_ia: string[] | null;
           ordem: number;
           created_at: string;
           updated_at: string;
@@ -360,10 +334,11 @@ export interface Database {
           nome: string;
           descricao?: string | null;
           preco: number;
-          imagem_url?: string | null;
+          foto_url?: string | null;
           disponivel?: boolean;
-          destino_impressao?: SetorImpressao;
-          tags_combinacao?: string[];
+          setor_impressao?: SetorImpressao;
+          sugerivel_ia?: boolean;
+          tags_ia?: string[] | null;
           ordem?: number;
           created_at?: string;
           updated_at?: string;
@@ -375,10 +350,11 @@ export interface Database {
           nome?: string;
           descricao?: string | null;
           preco?: number;
-          imagem_url?: string | null;
+          foto_url?: string | null;
           disponivel?: boolean;
-          destino_impressao?: SetorImpressao;
-          tags_combinacao?: string[];
+          setor_impressao?: SetorImpressao;
+          sugerivel_ia?: boolean;
+          tags_ia?: string[] | null;
           ordem?: number;
           created_at?: string;
           updated_at?: string;
@@ -404,35 +380,29 @@ export interface Database {
         Row: {
           id: string;
           restaurante_id: string;
-          produto_id: string;
           nome: string;
+          obrigatorio: boolean;
           min_escolhas: number;
           max_escolhas: number;
-          ordem: number;
           created_at: string;
-          updated_at: string;
         };
         Insert: {
           id?: string;
           restaurante_id: string;
-          produto_id: string;
           nome: string;
+          obrigatorio?: boolean;
           min_escolhas?: number;
           max_escolhas?: number;
-          ordem?: number;
           created_at?: string;
-          updated_at?: string;
         };
         Update: {
           id?: string;
           restaurante_id?: string;
-          produto_id?: string;
           nome?: string;
+          obrigatorio?: boolean;
           min_escolhas?: number;
           max_escolhas?: number;
-          ordem?: number;
           created_at?: string;
-          updated_at?: string;
         };
         Relationships: [
           {
@@ -442,11 +412,40 @@ export interface Database {
             referencedRelation: "restaurantes";
             referencedColumns: ["id"];
           },
+        ];
+      };
+      produto_grupos_adicionais: {
+        Row: {
+          produto_id: string;
+          grupo_id: string;
+          restaurante_id: string;
+          ordem: number;
+        };
+        Insert: {
+          produto_id: string;
+          grupo_id: string;
+          restaurante_id: string;
+          ordem?: number;
+        };
+        Update: {
+          produto_id?: string;
+          grupo_id?: string;
+          restaurante_id?: string;
+          ordem?: number;
+        };
+        Relationships: [
           {
-            foreignKeyName: "grupos_adicionais_produto_id_fkey";
+            foreignKeyName: "produto_grupos_adicionais_produto_id_fkey";
             columns: ["produto_id"];
             isOneToOne: false;
             referencedRelation: "produtos";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "produto_grupos_adicionais_grupo_id_fkey";
+            columns: ["grupo_id"];
+            isOneToOne: false;
+            referencedRelation: "grupos_adicionais";
             referencedColumns: ["id"];
           },
         ];
@@ -455,35 +454,29 @@ export interface Database {
         Row: {
           id: string;
           restaurante_id: string;
-          grupo_adicional_id: string;
+          grupo_id: string;
           nome: string;
-          preco_acrescimo: number;
+          preco_adicional: number;
           disponivel: boolean;
-          ordem: number;
           created_at: string;
-          updated_at: string;
         };
         Insert: {
           id?: string;
           restaurante_id: string;
-          grupo_adicional_id: string;
+          grupo_id: string;
           nome: string;
-          preco_acrescimo?: number;
+          preco_adicional?: number;
           disponivel?: boolean;
-          ordem?: number;
           created_at?: string;
-          updated_at?: string;
         };
         Update: {
           id?: string;
           restaurante_id?: string;
-          grupo_adicional_id?: string;
+          grupo_id?: string;
           nome?: string;
-          preco_acrescimo?: number;
+          preco_adicional?: number;
           disponivel?: boolean;
-          ordem?: number;
           created_at?: string;
-          updated_at?: string;
         };
         Relationships: [
           {
@@ -494,8 +487,8 @@ export interface Database {
             referencedColumns: ["id"];
           },
           {
-            foreignKeyName: "itens_adicionais_grupo_adicional_id_fkey";
-            columns: ["grupo_adicional_id"];
+            foreignKeyName: "itens_adicionais_grupo_id_fkey";
+            columns: ["grupo_id"];
             isOneToOne: false;
             referencedRelation: "grupos_adicionais";
             referencedColumns: ["id"];
@@ -505,37 +498,43 @@ export interface Database {
       pedidos: {
         Row: {
           id: string;
+          numero_sequencial: number;
           restaurante_id: string;
           sessao_mesa_id: string;
           mesa_id: string;
+          lancado_por_garcom_id: string | null;
           cliente_nome_opcional: string | null;
-          origem_ia_upsell: boolean;
           status: StatusPedido;
-          observacoes: string | null;
+          valor_total: number;
+          observacao_geral: string | null;
           created_at: string;
           updated_at: string;
         };
         Insert: {
           id?: string;
+          numero_sequencial?: number;
           restaurante_id: string;
           sessao_mesa_id: string;
           mesa_id: string;
+          lancado_por_garcom_id?: string | null;
           cliente_nome_opcional?: string | null;
-          origem_ia_upsell?: boolean;
           status?: StatusPedido;
-          observacoes?: string | null;
+          valor_total?: number;
+          observacao_geral?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           id?: string;
+          numero_sequencial?: number;
           restaurante_id?: string;
           sessao_mesa_id?: string;
           mesa_id?: string;
+          lancado_por_garcom_id?: string | null;
           cliente_nome_opcional?: string | null;
-          origem_ia_upsell?: boolean;
           status?: StatusPedido;
-          observacoes?: string | null;
+          valor_total?: number;
+          observacao_geral?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -569,11 +568,14 @@ export interface Database {
           restaurante_id: string;
           pedido_id: string;
           produto_id: string;
+          nome_produto_snapshot: string;
           quantidade: number;
           preco_unitario: number;
-          adicionais_selecionados: Json;
-          observacao_item: string | null;
+          preco_adicionais: number;
           subtotal: number;
+          observacao: string | null;
+          origem_ia_upsell: boolean;
+          adicionais_selecionados: Json;
           created_at: string;
         };
         Insert: {
@@ -581,11 +583,14 @@ export interface Database {
           restaurante_id: string;
           pedido_id: string;
           produto_id: string;
+          nome_produto_snapshot: string;
           quantidade: number;
           preco_unitario: number;
-          adicionais_selecionados?: Json;
-          observacao_item?: string | null;
+          preco_adicionais?: number;
           subtotal: number;
+          observacao?: string | null;
+          origem_ia_upsell?: boolean;
+          adicionais_selecionados?: Json;
           created_at?: string;
         };
         Update: {
@@ -593,11 +598,14 @@ export interface Database {
           restaurante_id?: string;
           pedido_id?: string;
           produto_id?: string;
+          nome_produto_snapshot?: string;
           quantidade?: number;
           preco_unitario?: number;
-          adicionais_selecionados?: Json;
-          observacao_item?: string | null;
+          preco_adicionais?: number;
           subtotal?: number;
+          observacao?: string | null;
+          origem_ia_upsell?: boolean;
+          adicionais_selecionados?: Json;
           created_at?: string;
         };
         Relationships: [
@@ -633,9 +641,9 @@ export interface Database {
           payload_escpos: Json;
           status: StatusImpressao;
           tentativas: number;
-          erro_mensagem: string | null;
+          erro_detalhe: string | null;
+          impresso_em: string | null;
           created_at: string;
-          updated_at: string;
         };
         Insert: {
           id?: string;
@@ -645,9 +653,9 @@ export interface Database {
           payload_escpos: Json;
           status?: StatusImpressao;
           tentativas?: number;
-          erro_mensagem?: string | null;
+          erro_detalhe?: string | null;
+          impresso_em?: string | null;
           created_at?: string;
-          updated_at?: string;
         };
         Update: {
           id?: string;
@@ -657,9 +665,9 @@ export interface Database {
           payload_escpos?: Json;
           status?: StatusImpressao;
           tentativas?: number;
-          erro_mensagem?: string | null;
+          erro_detalhe?: string | null;
+          impresso_em?: string | null;
           created_at?: string;
-          updated_at?: string;
         };
         Relationships: [
           {
@@ -684,8 +692,8 @@ export interface Database {
           restaurante_id: string;
           mesa_id: string;
           sessao_mesa_id: string | null;
-          tipo: TipoChamadoGarcom;
-          status: StatusChamadoGarcom;
+          tipo: TipoChamado;
+          status: StatusChamado;
           atendido_por_usuario_id: string | null;
           created_at: string;
           atendido_em: string | null;
@@ -695,8 +703,8 @@ export interface Database {
           restaurante_id: string;
           mesa_id: string;
           sessao_mesa_id?: string | null;
-          tipo: TipoChamadoGarcom;
-          status?: StatusChamadoGarcom;
+          tipo: TipoChamado;
+          status?: StatusChamado;
           atendido_por_usuario_id?: string | null;
           created_at?: string;
           atendido_em?: string | null;
@@ -706,8 +714,8 @@ export interface Database {
           restaurante_id?: string;
           mesa_id?: string;
           sessao_mesa_id?: string | null;
-          tipo?: TipoChamadoGarcom;
-          status?: StatusChamadoGarcom;
+          tipo?: TipoChamado;
+          status?: StatusChamado;
           atendido_por_usuario_id?: string | null;
           created_at?: string;
           atendido_em?: string | null;
@@ -736,6 +744,47 @@ export interface Database {
           },
         ];
       };
+      auditoria_cancelamentos: {
+        Row: {
+          id: string;
+          restaurante_id: string;
+          pedido_id: string | null;
+          sessao_mesa_id: string | null;
+          usuario_id: string | null;
+          motivo: string;
+          valor_cancelado: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          restaurante_id: string;
+          pedido_id?: string | null;
+          sessao_mesa_id?: string | null;
+          usuario_id?: string | null;
+          motivo: string;
+          valor_cancelado?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          restaurante_id?: string;
+          pedido_id?: string | null;
+          sessao_mesa_id?: string | null;
+          usuario_id?: string | null;
+          motivo?: string;
+          valor_cancelado?: number;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "auditoria_cancelamentos_restaurante_id_fkey";
+            columns: ["restaurante_id"];
+            isOneToOne: false;
+            referencedRelation: "restaurantes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -759,24 +808,23 @@ export interface Database {
       };
     };
     Enums: {
-      plano_comandax: PlanoComandax;
       plano_saas: PlanoSaas;
-      status_assinatura: StatusAssinatura;
+      plano_comandax: PlanoComandax;
       role_equipe: RoleEquipe;
       status_mesa: StatusMesa;
-      status_sessao_mesa: StatusSessaoMesa;
       status_sessao: StatusSessao;
-      modo_fechamento_conta: ModoFechamentoConta;
+      status_sessao_mesa: StatusSessaoMesa;
       modo_fechamento: ModoFechamento;
-      meio_pagamento_caixa: MeioPagamentoCaixa;
+      modo_fechamento_conta: ModoFechamentoConta;
       meio_pagamento: MeioPagamento;
+      meio_pagamento_caixa: MeioPagamentoCaixa;
       setor_impressao: SetorImpressao;
       status_pedido: StatusPedido;
       status_impressao: StatusImpressao;
-      tipo_chamado_garcom: TipoChamadoGarcom;
       tipo_chamado: TipoChamado;
-      status_chamado_garcom: StatusChamadoGarcom;
+      tipo_chamado_garcom: TipoChamadoGarcom;
       status_chamado: StatusChamado;
+      status_chamado_garcom: StatusChamadoGarcom;
     };
     CompositeTypes: Record<string, never>;
   };

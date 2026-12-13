@@ -165,7 +165,7 @@ export async function loadDashboardData(params?: {
       supabase
         .from("pedidos")
         .select(
-          "id, mesa_id, cliente_nome_opcional, origem_ia_upsell, status, observacoes, created_at"
+          "id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
         )
         .eq("restaurante_id", staff.restauranteId)
         .gte("created_at", range.fromIso)
@@ -173,7 +173,7 @@ export async function loadDashboardData(params?: {
         .order("created_at", { ascending: false }),
       supabase
         .from("pedido_itens")
-        .select("pedido_id, produto_id, quantidade, subtotal")
+        .select("pedido_id, produto_id, quantidade, subtotal, origem_ia_upsell")
         .eq("restaurante_id", staff.restauranteId)
         .gte("created_at", range.fromIso)
         .lte("created_at", range.toIso),
@@ -248,15 +248,19 @@ export async function loadDashboardData(params?: {
   const tempoMedioGiroMinutos =
     countDuracao > 0 ? Number((somaMinutos / countDuracao).toFixed(1)) : 0;
 
-  const pedidosComIa = pedidosValidos.filter((p) => p.origem_ia_upsell);
+  const pedidosComIaIds = new Set(
+    itens.filter((i) => i.origem_ia_upsell).map((i) => i.pedido_id)
+  );
+  const pedidosComIa = pedidosValidos.filter((p) => pedidosComIaIds.has(p.id));
   const taxaConversaoIaPercent =
     pedidosValidos.length > 0
       ? Number(((pedidosComIa.length / pedidosValidos.length) * 100).toFixed(1))
       : 0;
 
   const receitaIncrementalIa = Number(
-    pedidosComIa
-      .reduce((acc, p) => acc + (pedidoValorMap.get(p.id) ?? 0), 0)
+    itens
+      .filter((i) => pedidosValidosSet.has(i.pedido_id) && i.origem_ia_upsell)
+      .reduce((acc, i) => acc + Number(i.subtotal), 0)
       .toFixed(2)
   );
 
@@ -343,7 +347,7 @@ export async function loadDashboardData(params?: {
       id: p.id,
       mesaNumero: mesaNumeroMap.get(p.mesa_id) ?? "—",
       clienteNome: p.cliente_nome_opcional,
-      observacoes: p.observacoes,
+      observacoes: p.observacao_geral,
       createdAt: p.created_at,
     }));
 
@@ -387,32 +391,32 @@ export async function loadCardapioAdminData(): Promise<CardapioAdminBootstrapDat
     supabase
       .from("produtos")
       .select(
-        "id, categoria_id, nome, descricao, preco, imagem_url, disponivel, destino_impressao, tags_combinacao, ordem"
+        "id, categoria_id, nome, descricao, preco, foto_url, disponivel, setor_impressao, tags_ia, ordem"
       )
       .eq("restaurante_id", staff.restauranteId)
       .order("ordem", { ascending: true }),
     supabase
       .from("grupos_adicionais")
-      .select("id, produto_id, nome, min_escolhas, max_escolhas")
+      .select("id, nome, min_escolhas, max_escolhas")
       .eq("restaurante_id", staff.restauranteId)
-      .order("ordem", { ascending: true }),
+      .order("created_at", { ascending: true }),
     supabase
       .from("itens_adicionais")
-      .select("id, grupo_adicional_id, nome, preco_acrescimo, disponivel")
+      .select("id, grupo_id, nome, preco_adicional, disponivel")
       .eq("restaurante_id", staff.restauranteId)
-      .order("ordem", { ascending: true }),
+      .order("created_at", { ascending: true }),
   ]);
 
   const itensByGrupo = new Map<string, GrupoAdicionalAdmin["itens"]>();
   for (const item of itemAddRes.data ?? []) {
-    const list = itensByGrupo.get(item.grupo_adicional_id) ?? [];
+    const list = itensByGrupo.get(item.grupo_id) ?? [];
     list.push({
       id: item.id,
       nome: item.nome,
-      preco_acrescimo: Number(item.preco_acrescimo),
+      preco_adicional: Number(item.preco_adicional),
       disponivel: item.disponivel,
     });
-    itensByGrupo.set(item.grupo_adicional_id, list);
+    itensByGrupo.set(item.grupo_id, list);
   }
 
   return {
@@ -451,28 +455,27 @@ export async function loadEquipePlanosData(): Promise<EquipePlanosBootstrapData 
   if (!staff) return null;
 
   const supabase = await createServerSupabaseClient();
-  const [equipeRes, assinaturaRes] = await Promise.all([
+  const [equipeRes, restauranteRes] = await Promise.all([
     supabase
       .from("equipe_usuarios")
-      .select("id, user_id, role, ativo, created_at")
+      .select("id, user_id, nome, email, role, ativo, created_at")
       .eq("restaurante_id", staff.restauranteId)
       .order("created_at", { ascending: true }),
     supabase
-      .from("assinaturas")
-      .select("id, plano, valor_mensal, status, inicio_em, fim_em")
-      .eq("restaurante_id", staff.restauranteId)
-      .order("inicio_em", { ascending: false })
-      .limit(1)
+      .from("restaurantes")
+      .select("plano, assinatura_status, assinatura_renovacao_em")
+      .eq("id", staff.restauranteId)
       .maybeSingle(),
   ]);
 
   return {
     staff,
     membros: equipeRes.data ?? [],
-    assinaturaAtual: assinaturaRes.data
+    assinaturaAtual: restauranteRes.data
       ? {
-          ...assinaturaRes.data,
-          valor_mensal: Number(assinaturaRes.data.valor_mensal),
+          plano: restauranteRes.data.plano,
+          status: restauranteRes.data.assinatura_status,
+          renovacaoEm: restauranteRes.data.assinatura_renovacao_em,
         }
       : null,
   };

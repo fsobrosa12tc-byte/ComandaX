@@ -174,7 +174,7 @@ export async function lancarPedidoAssistidoAction(input: {
   const produtoIds = [...new Set(input.itens.map((i) => i.produtoId))];
   const { data: produtosRows } = await supabase
     .from("produtos")
-    .select("id, nome, preco, disponivel, destino_impressao")
+    .select("id, nome, preco, disponivel, setor_impressao")
     .eq("restaurante_id", staff.restauranteId)
     .in("id", produtoIds);
 
@@ -193,12 +193,17 @@ export async function lancarPedidoAssistidoAction(input: {
   const itensToInsert: Array<{
     restaurante_id: string;
     produto_id: string;
+    nome_produto_snapshot: string;
     quantidade: number;
     preco_unitario: number;
+    preco_adicionais: number;
     adicionais_selecionados: Json;
-    observacao_item: string | null;
+    observacao: string | null;
+    origem_ia_upsell: boolean;
     subtotal: number;
   }> = [];
+
+  let totalPedido = 0;
 
   for (const item of input.itens) {
     const prod = produtoMap.get(item.produtoId);
@@ -209,26 +214,30 @@ export async function lancarPedidoAssistidoAction(input: {
     const quantidade = Math.max(1, Math.min(50, Math.floor(item.quantidade)));
     const precoUnitario = Number(prod.preco);
     const subtotal = Number((precoUnitario * quantidade).toFixed(2));
+    totalPedido += subtotal;
     const observacao = item.observacaoItem?.trim().slice(0, 200) || null;
 
     itensToInsert.push({
       restaurante_id: staff.restauranteId,
       produto_id: prod.id,
+      nome_produto_snapshot: prod.nome,
       quantidade,
       preco_unitario: precoUnitario,
+      preco_adicionais: 0,
       adicionais_selecionados: [] as unknown as Json,
-      observacao_item: observacao,
+      observacao,
+      origem_ia_upsell: false,
       subtotal,
     });
 
-    const setorList = itensPorSetor.get(prod.destino_impressao) ?? [];
+    const setorList = itensPorSetor.get(prod.setor_impressao) ?? [];
     setorList.push({
       quantidade,
       nome: prod.nome,
       adicionais: [],
       observacao,
     });
-    itensPorSetor.set(prod.destino_impressao, setorList);
+    itensPorSetor.set(prod.setor_impressao, setorList);
   }
 
   const clienteNome = input.clienteNomeOpcional?.trim().slice(0, 60) || null;
@@ -239,9 +248,10 @@ export async function lancarPedidoAssistidoAction(input: {
       restaurante_id: staff.restauranteId,
       sessao_mesa_id: input.sessaoMesaId,
       mesa_id: input.mesaId,
+      lancado_por_garcom_id: staff.userId,
       cliente_nome_opcional: clienteNome,
-      origem_ia_upsell: false,
       status: "recebido",
+      valor_total: Number(totalPedido.toFixed(2)),
     })
     .select("id, created_at")
     .single();
@@ -307,9 +317,19 @@ export async function darBaixaCaixaAction(input: {
     .update({
       status: "encerrada",
       encerrada_em: nowIso,
+      encerrada_por_usuario_id: staff.userId,
       modo_fechamento: input.modoFechamento,
       qtd_pessoas_divisao: input.qtdPessoasDivisao ?? null,
       meio_pagamento_caixa: input.meioPagamentoCaixa,
+      subtotal: Number(input.valorBase.toFixed(2)),
+      desconto_gerencial:
+        input.ajusteGerencial < 0
+          ? Number(Math.abs(input.ajusteGerencial).toFixed(2))
+          : 0,
+      acrescimo_gerencial:
+        input.ajusteGerencial > 0
+          ? Number(input.ajusteGerencial.toFixed(2))
+          : 0,
       valor_total: valorFinal,
     })
     .eq("id", input.sessaoMesaId)

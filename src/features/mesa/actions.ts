@@ -71,6 +71,7 @@ interface EnviarPedidoItemInput {
   quantidade: number;
   adicionalItemIds: string[];
   observacaoItem?: string;
+  origemIaUpsell?: boolean;
 }
 
 interface EnviarPedidoInput {
@@ -127,13 +128,13 @@ export async function enviarPedidoMesaAction(
 
   const adicionalMap = new Map<
     string,
-    { id: string; nome: string; preco_acrescimo: number; grupo_adicional_id: string }
+    { id: string; nome: string; preco_adicional: number; grupo_id: string }
   >();
 
   if (allAdicionalIds.length > 0) {
     const { data: adicionaisRows } = await supabase
       .from("itens_adicionais")
-      .select("id, nome, preco_acrescimo, grupo_adicional_id, disponivel")
+      .select("id, nome, preco_adicional, grupo_id, disponivel")
       .eq("restaurante_id", input.restauranteId)
       .in("id", allAdicionalIds)
       .eq("disponivel", true);
@@ -142,20 +143,25 @@ export async function enviarPedidoMesaAction(
       adicionalMap.set(row.id, {
         id: row.id,
         nome: row.nome,
-        preco_acrescimo: Number(row.preco_acrescimo),
-        grupo_adicional_id: row.grupo_adicional_id,
+        preco_adicional: Number(row.preco_adicional),
+        grupo_id: row.grupo_id,
       });
     }
   }
 
   const itensValidados: Array<{
     produto_id: string;
+    nome_produto_snapshot: string;
     quantidade: number;
     preco_unitario: number;
+    preco_adicionais: number;
     adicionais_selecionados: Json;
-    observacao_item: string | null;
+    observacao: string | null;
+    origem_ia_upsell: boolean;
     subtotal: number;
   }> = [];
+
+  let totalPedido = 0;
 
   for (const item of input.itens) {
     const produto = produtoMap.get(item.produtoId);
@@ -173,26 +179,31 @@ export async function enviarPedidoMesaAction(
     for (const addId of item.adicionalItemIds) {
       const add = adicionalMap.get(addId);
       if (add) {
-        somaAdicionais += add.preco_acrescimo;
+        somaAdicionais += add.preco_adicional;
         adicionaisSelecionados.push({
-          grupo_id: add.grupo_adicional_id,
+          grupo_id: add.grupo_id,
           grupo_nome: "",
           item_id: add.id,
           nome: add.nome,
-          preco_acrescimo: add.preco_acrescimo,
+          preco_adicional: add.preco_adicional,
         });
       }
     }
 
-    const precoUnitario = Number(produto.preco) + somaAdicionais;
+    const precoBase = Number(produto.preco);
+    const precoUnitario = precoBase + somaAdicionais;
     const subtotal = Number((precoUnitario * quantidade).toFixed(2));
+    totalPedido += subtotal;
 
     itensValidados.push({
       produto_id: produto.id,
+      nome_produto_snapshot: produto.nome,
       quantidade,
-      preco_unitario: Number(precoUnitario.toFixed(2)),
+      preco_unitario: Number(precoBase.toFixed(2)),
+      preco_adicionais: Number(somaAdicionais.toFixed(2)),
       adicionais_selecionados: adicionaisSelecionados as unknown as Json,
-      observacao_item: item.observacaoItem?.trim().slice(0, 200) || null,
+      observacao: item.observacaoItem?.trim().slice(0, 200) || null,
+      origem_ia_upsell: Boolean(item.origemIaUpsell ?? input.origemIaUpsell),
       subtotal,
     });
   }
@@ -204,9 +215,9 @@ export async function enviarPedidoMesaAction(
       sessao_mesa_id: input.sessaoMesaId,
       mesa_id: input.mesaId,
       cliente_nome_opcional: sanitizeFirstName(input.clienteNomeOpcional),
-      origem_ia_upsell: Boolean(input.origemIaUpsell),
       status: "recebido",
-      observacoes: input.observacoes?.trim().slice(0, 250) || null,
+      valor_total: Number(totalPedido.toFixed(2)),
+      observacao_geral: input.observacoes?.trim().slice(0, 250) || null,
     })
     .select("id")
     .single();

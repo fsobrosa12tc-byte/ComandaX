@@ -185,6 +185,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
           quantidade: item.quantidade,
           adicionalItemIds: item.adicionais.map((a) => a.item_id),
           observacaoItem: item.observacaoItem || undefined,
+          origemIaUpsell: Boolean(item.origemIaUpsell),
         })),
       });
 

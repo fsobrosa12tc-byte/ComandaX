@@ -36,7 +36,7 @@ export type CategoriaPublica = Pick<
 
 export type ItemAdicionalPublico = Pick<
   Tables<"itens_adicionais">,
-  "id" | "grupo_adicional_id" | "nome" | "preco_acrescimo" | "disponivel" | "ordem"
+  "id" | "grupo_id" | "nome" | "preco_adicional" | "disponivel"
 >;
 
 export interface GrupoAdicionalComItens {
@@ -56,10 +56,10 @@ export interface ProdutoComAdicionais {
   nome: string;
   descricao: string | null;
   preco: number;
-  imagem_url: string | null;
+  foto_url: string | null;
   disponivel: boolean;
-  destino_impressao: Tables<"produtos">["destino_impressao"];
-  tags_combinacao: string[];
+  setor_impressao: Tables<"produtos">["setor_impressao"];
+  tags_ia: string[];
   ordem: number;
   grupos_adicionais: GrupoAdicionalComItens[];
 }
@@ -69,7 +69,7 @@ export interface AdicionalSelecionado {
   grupo_nome: string;
   item_id: string;
   nome: string;
-  preco_acrescimo: number;
+  preco_adicional: number;
 }
 
 export interface PedidoItemComProduto {
@@ -80,7 +80,8 @@ export interface PedidoItemComProduto {
   quantidade: number;
   preco_unitario: number;
   adicionais_selecionados: AdicionalSelecionado[];
-  observacao_item: string | null;
+  observacao: string | null;
+  origem_ia_upsell: boolean;
   subtotal: number;
   created_at: string;
 }
@@ -93,7 +94,7 @@ export interface PedidoComItens {
   cliente_nome_opcional: string | null;
   origem_ia_upsell: boolean;
   status: StatusPedido;
-  observacoes: string | null;
+  observacao_geral: string | null;
   created_at: string;
   itens: PedidoItemComProduto[];
 }

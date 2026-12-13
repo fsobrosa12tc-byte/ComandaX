@@ -46,6 +46,8 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
   );
   const [ciclo, setCiclo] = useState<"mensal" | "anual">("mensal");
   const [novoUserId, setNovoUserId] = useState("");
+  const [novoNome, setNovoNome] = useState("");
+  const [novoEmail, setNovoEmail] = useState("");
   const [novoRole, setNovoRole] = useState<RoleEquipe>("garcom");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -54,11 +56,16 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
   const isOwner = initialData.staff.role === "owner";
 
   const handleVincular = () => {
-    if (!novoUserId.trim()) return;
+    if (!novoUserId.trim() || !novoNome.trim() || !novoEmail.trim()) {
+      setErrorMsg("Preencha UUID, nome e e-mail do colaborador.");
+      return;
+    }
     setErrorMsg(null);
     startTransition(async () => {
       const res = await vincularMembroEquipeAction({
         userId: novoUserId,
+        nome: novoNome,
+        email: novoEmail,
         role: novoRole,
       });
       if (!res.ok) {
@@ -66,6 +73,8 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
         return;
       }
       setNovoUserId("");
+      setNovoNome("");
+      setNovoEmail("");
       setFeedback("Colaborador vinculado à equipe com sucesso!");
     });
   };
@@ -167,13 +176,27 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
         </div>
 
         <div className="rounded-2xl border border-slate-800 bg-[#111827] p-5">
-          <div className="flex flex-wrap gap-2">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            <input
+              type="text"
+              value={novoNome}
+              onChange={(e) => setNovoNome(e.target.value)}
+              placeholder="Nome completo"
+              className="h-10 rounded-xl border border-slate-800 bg-[#090E1A] px-3 text-xs text-white"
+            />
+            <input
+              type="email"
+              value={novoEmail}
+              onChange={(e) => setNovoEmail(e.target.value)}
+              placeholder="E-mail"
+              className="h-10 rounded-xl border border-slate-800 bg-[#090E1A] px-3 text-xs text-white"
+            />
             <input
               type="text"
               value={novoUserId}
               onChange={(e) => setNovoUserId(e.target.value)}
-              placeholder="UUID do usuário no Supabase Auth"
-              className="h-10 min-w-[260px] flex-1 rounded-xl border border-slate-800 bg-[#090E1A] px-3 text-xs text-white"
+              placeholder="UUID do Auth"
+              className="h-10 rounded-xl border border-slate-800 bg-[#090E1A] px-3 text-xs text-white"
             />
             <select
               value={novoRole}
@@ -190,10 +213,10 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
               type="button"
               disabled={isPending}
               onClick={handleVincular}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 text-xs font-semibold text-slate-950"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 text-xs font-semibold text-slate-950"
             >
               <UserPlus className="h-4 w-4" />
-              <span>Vincular Colaborador</span>
+              <span>Vincular</span>
             </button>
           </div>
 
@@ -206,9 +229,9 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
                 <div className="flex items-center gap-2.5">
                   <ShieldCheck className="h-4 w-4 text-cyan-400" />
                   <div>
-                    <p className="font-mono text-slate-200">{membro.user_id}</p>
-                    <p className="text-[11px] text-slate-500">
-                      Status: {membro.ativo ? "Ativo" : "Desativado"}
+                    <p className="font-semibold text-white">{membro.nome}</p>
+                    <p className="text-[11px] text-slate-400">
+                      {membro.email} • {membro.ativo ? "Ativo" : "Desativado"}
                     </p>
                   </div>
                 </div>
