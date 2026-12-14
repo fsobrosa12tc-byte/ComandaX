@@ -1,7 +1,9 @@
 import "server-only";
 
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import type { MesaPublica, SessaoMesaPublica } from "./types";
+import type { Json, ModoFechamentoConta, SetorImpressao } from "@/types/database.types";
+import { sanitizeFirstName } from "./format";
+import type { AdicionalSelecionado, MesaPublica, SessaoMesaPublica } from "./types";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -119,6 +121,50 @@ export async function resolverMesaAtiva(
   return null;
 }
 
+async function resolverSessaoAtivaSincronizada(
+  mesa: MesaResolvida
+): Promise<SessaoMesaPublica | null> {
+  const admin = createAdminSupabaseClient();
+
+  const { data: sessaoAtiva } = await admin
+    .from("sessoes_mesa")
+    .select(
+      "id, restaurante_id, mesa_id, status, aberta_em, modo_fechamento, qtd_pessoas_divisao, valor_total"
+    )
+    .eq("mesa_id", mesa.id)
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("status", "ativa")
+    .order("aberta_em", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!sessaoAtiva) {
+    return null;
+  }
+
+  const expectedStatus =
+    mesa.status === "fechamento_solicitado" ? "fechamento_solicitado" : "ocupada";
+
+  if (
+    mesa.sessao_atual_id !== sessaoAtiva.id ||
+    (mesa.status !== "ocupada" && mesa.status !== "fechamento_solicitado")
+  ) {
+    await admin
+      .from("mesas")
+      .update({
+        sessao_atual_id: sessaoAtiva.id,
+        status: expectedStatus,
+      })
+      .eq("id", mesa.id)
+      .eq("restaurante_id", mesa.restaurante_id);
+  }
+
+  return {
+    ...sessaoAtiva,
+    valor_total: Number(sessaoAtiva.valor_total),
+  };
+}
+
 export async function solicitarAberturaMesaCore(
   params: MesaLookupParams
 ): Promise<
@@ -142,13 +188,17 @@ export async function solicitarAberturaMesaCore(
     };
   }
 
-  if (mesa.status === "ocupada" && mesa.sessao_atual_id) {
+  const sessaoSincronizada = await resolverSessaoAtivaSincronizada(mesa);
+  if (sessaoSincronizada) {
     return {
       ok: true,
       data: {
         chamadoId: null,
-        mesaStatus: "ocupada",
-        sessaoAtualId: mesa.sessao_atual_id,
+        mesaStatus:
+          mesa.status === "fechamento_solicitado"
+            ? "fechamento_solicitado"
+            : "ocupada",
+        sessaoAtualId: sessaoSincronizada.id,
       },
     };
   }
@@ -226,25 +276,19 @@ export async function obterStatusMesaCore(params: MesaLookupParams): Promise<{
   }
 
   const admin = createAdminSupabaseClient();
-  let sessaoAtiva: SessaoMesaPublica | null = null;
+  const sessaoAtiva = await resolverSessaoAtivaSincronizada(mesa);
 
-  if (mesa.sessao_atual_id) {
-    const { data: sessao } = await admin
-      .from("sessoes_mesa")
-      .select(
-        "id, restaurante_id, mesa_id, status, aberta_em, modo_fechamento, qtd_pessoas_divisao, valor_total"
-      )
-      .eq("id", mesa.sessao_atual_id)
-      .eq("restaurante_id", mesa.restaurante_id)
-      .eq("status", "ativa")
-      .maybeSingle();
+  const statusAtualizado: MesaPublica["status"] = sessaoAtiva
+    ? mesa.status === "fechamento_solicitado"
+      ? "fechamento_solicitado"
+      : "ocupada"
+    : mesa.status === "ocupada" || mesa.status === "fechamento_solicitado"
+      ? "livre"
+      : mesa.status;
 
-    if (sessao) {
-      sessaoAtiva = sessao;
-    }
-  }
+  const sessaoAtualIdAtualizada = sessaoAtiva ? sessaoAtiva.id : null;
 
-  let aberturaSolicitada = mesa.status === "aguardando_abertura";
+  let aberturaSolicitada = statusAtualizado === "aguardando_abertura";
   if (!sessaoAtiva && !aberturaSolicitada) {
     const { data: chamadoAbertura } = await admin
       .from("chamados_garcom")
@@ -265,10 +309,374 @@ export async function obterStatusMesaCore(params: MesaLookupParams): Promise<{
       restaurante_id: mesa.restaurante_id,
       numero_identificador: mesa.numero_identificador,
       qr_code_token: mesa.qr_code_token,
-      status: mesa.status,
-      sessao_atual_id: mesa.sessao_atual_id,
+      status: statusAtualizado,
+      sessao_atual_id: sessaoAtualIdAtualizada,
     },
     sessaoAtiva,
     aberturaSolicitada,
   };
+}
+
+export interface CriarPedidoItemInput {
+  produtoId: string;
+  quantidade: number;
+  adicionalItemIds?: string[];
+  observacaoItem?: string;
+  origemIaUpsell?: boolean;
+}
+
+export interface CriarPedidoMesaInput extends MesaLookupParams {
+  sessaoMesaId?: string | null;
+  clienteNomeOpcional?: string | null;
+  observacoes?: string | null;
+  origemIaUpsell?: boolean;
+  itens: CriarPedidoItemInput[];
+}
+
+export async function criarPedidoMesaCore(
+  input: CriarPedidoMesaInput
+): Promise<
+  | { ok: true; data: { pedidoId: string; sessaoMesaId: string } }
+  | { ok: false; statusCode: number; error: string }
+> {
+  if (!Array.isArray(input.itens) || input.itens.length === 0) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Adicione ao menos um item ao pedido.",
+    };
+  }
+
+  const mesa = await resolverMesaAtiva({
+    mesaId: input.mesaId,
+    qrToken: input.qrToken,
+    restauranteId: input.restauranteId,
+    slug: input.slug,
+  });
+
+  if (!mesa) {
+    return {
+      ok: false,
+      statusCode: 404,
+      error: "Mesa não encontrada para este restaurante.",
+    };
+  }
+
+  const sessaoAtiva = await resolverSessaoAtivaSincronizada(mesa);
+  if (
+    !sessaoAtiva ||
+    (mesa.status !== "ocupada" &&
+      mesa.status !== "fechamento_solicitado" &&
+      !sessaoAtiva.id)
+  ) {
+    return {
+      ok: false,
+      statusCode: 409,
+      error: "Sessão da mesa inativa ou encerrada. Chame o garçom.",
+    };
+  }
+
+  const admin = createAdminSupabaseClient();
+
+  const produtoIds = [...new Set(input.itens.map((i) => i.produtoId))];
+  const { data: produtosRows, error: prodError } = await admin
+    .from("produtos")
+    .select("id, nome, preco, disponivel, setor_impressao")
+    .eq("restaurante_id", mesa.restaurante_id)
+    .in("id", produtoIds);
+
+  if (prodError || !produtosRows?.length) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Erro ao validar itens do cardápio.",
+    };
+  }
+
+  const produtoMap = new Map(produtosRows.map((p) => [p.id, p]));
+
+  const allAdicionalIds = [
+    ...new Set(input.itens.flatMap((i) => i.adicionalItemIds ?? [])),
+  ];
+
+  const adicionalMap = new Map<
+    string,
+    { id: string; nome: string; preco_adicional: number; grupo_id: string }
+  >();
+
+  if (allAdicionalIds.length > 0) {
+    const { data: adicionaisRows } = await admin
+      .from("itens_adicionais")
+      .select("id, nome, preco_adicional, grupo_id, disponivel")
+      .eq("restaurante_id", mesa.restaurante_id)
+      .in("id", allAdicionalIds)
+      .eq("disponivel", true);
+
+    for (const row of adicionaisRows ?? []) {
+      adicionalMap.set(row.id, {
+        id: row.id,
+        nome: row.nome,
+        preco_adicional: Number(row.preco_adicional),
+        grupo_id: row.grupo_id,
+      });
+    }
+  }
+
+  const itensValidados: Array<{
+    produto_id: string;
+    nome_produto_snapshot: string;
+    quantidade: number;
+    preco_unitario: number;
+    preco_adicionais: number;
+    adicionais_selecionados: Json;
+    observacao: string | null;
+    origem_ia_upsell: boolean;
+    subtotal: number;
+  }> = [];
+
+  const itensPorSetor = new Map<
+    SetorImpressao,
+    Array<{
+      quantidade: number;
+      nome: string;
+      adicionais: string[];
+      observacao: string | null;
+    }>
+  >();
+
+  let totalPedido = 0;
+
+  for (const item of input.itens) {
+    const produto = produtoMap.get(item.produtoId);
+    if (!produto || !produto.disponivel) {
+      return {
+        ok: false,
+        statusCode: 409,
+        error: `O item "${produto?.nome ?? "selecionado"}" está indisponível no momento.`,
+      };
+    }
+
+    const quantidade = Math.max(1, Math.min(50, Math.floor(item.quantidade)));
+    const adicionaisSelecionados: AdicionalSelecionado[] = [];
+    const nomesAdicionais: string[] = [];
+    let somaAdicionais = 0;
+
+    for (const addId of item.adicionalItemIds ?? []) {
+      const add = adicionalMap.get(addId);
+      if (add) {
+        somaAdicionais += add.preco_adicional;
+        nomesAdicionais.push(add.nome);
+        adicionaisSelecionados.push({
+          grupo_id: add.grupo_id,
+          grupo_nome: "",
+          item_id: add.id,
+          nome: add.nome,
+          preco_adicional: add.preco_adicional,
+        });
+      }
+    }
+
+    const precoBase = Number(produto.preco);
+    const precoUnitario = precoBase + somaAdicionais;
+    const subtotal = Number((precoUnitario * quantidade).toFixed(2));
+    totalPedido += subtotal;
+    const observacao = item.observacaoItem?.trim().slice(0, 200) || null;
+
+    itensValidados.push({
+      produto_id: produto.id,
+      nome_produto_snapshot: produto.nome,
+      quantidade,
+      preco_unitario: Number(precoBase.toFixed(2)),
+      preco_adicionais: Number(somaAdicionais.toFixed(2)),
+      adicionais_selecionados: adicionaisSelecionados as unknown as Json,
+      observacao,
+      origem_ia_upsell: Boolean(item.origemIaUpsell ?? input.origemIaUpsell),
+      subtotal,
+    });
+
+    const setorList = itensPorSetor.get(produto.setor_impressao) ?? [];
+    setorList.push({
+      quantidade,
+      nome: produto.nome,
+      adicionais: nomesAdicionais,
+      observacao,
+    });
+    itensPorSetor.set(produto.setor_impressao, setorList);
+  }
+
+  const clienteNome = sanitizeFirstName(input.clienteNomeOpcional);
+
+  const { data: pedido, error: pedidoError } = await admin
+    .from("pedidos")
+    .insert({
+      restaurante_id: mesa.restaurante_id,
+      sessao_mesa_id: sessaoAtiva.id,
+      mesa_id: mesa.id,
+      cliente_nome_opcional: clienteNome,
+      status: "recebido",
+      valor_total: Number(totalPedido.toFixed(2)),
+      observacao_geral: input.observacoes?.trim().slice(0, 250) || null,
+    })
+    .select("id, created_at")
+    .single();
+
+  if (pedidoError || !pedido) {
+    console.error("[CRIAR PEDIDO MESA ERROR]", pedidoError);
+    return {
+      ok: false,
+      statusCode: 500,
+      error: "Não foi possível enviar seu pedido. Tente novamente.",
+    };
+  }
+
+  const { error: itensError } = await admin.from("pedido_itens").insert(
+    itensValidados.map((item) => ({
+      restaurante_id: mesa.restaurante_id,
+      pedido_id: pedido.id,
+      ...item,
+    }))
+  );
+
+  if (itensError) {
+    console.error("[CRIAR PEDIDO ITENS ERROR]", itensError);
+    return {
+      ok: false,
+      statusCode: 500,
+      error: "Pedido criado, mas houve erro ao registrar os itens.",
+    };
+  }
+
+  // Insere na fila ESC/POS caso nenhum trigger do banco já tenha enfileirado.
+  const { data: filaExistente } = await admin
+    .from("fila_impressao")
+    .select("id")
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("pedido_id", pedido.id)
+    .limit(1);
+
+  if (!filaExistente?.length && itensPorSetor.size > 0) {
+    const jobs = [...itensPorSetor.entries()].map(([setor, itensSetor]) => ({
+      restaurante_id: mesa.restaurante_id,
+      pedido_id: pedido.id,
+      setor_destino: setor,
+      status: "pendente" as const,
+      payload_escpos: {
+        mesa: mesa.numero_identificador,
+        horario: pedido.created_at,
+        clienteNome,
+        setor,
+        itens: itensSetor,
+      } as unknown as Json,
+    }));
+
+    const { error: filaError } = await admin.from("fila_impressao").insert(jobs);
+    if (filaError) {
+      console.error("[FILA IMPRESSAO INSERT ERROR]", filaError);
+    }
+  }
+
+  return {
+    ok: true,
+    data: {
+      pedidoId: pedido.id,
+      sessaoMesaId: sessaoAtiva.id,
+    },
+  };
+}
+
+export async function chamarGarcomCore(params: {
+  restauranteId: string;
+  mesaId: string;
+}): Promise<{ ok: true; chamadoId: string } | { ok: false; error: string }> {
+  const mesa = await resolverMesaAtiva({
+    mesaId: params.mesaId,
+    restauranteId: params.restauranteId,
+  });
+  if (!mesa) {
+    return { ok: false, error: "Mesa não encontrada." };
+  }
+
+  const sessaoAtiva = await resolverSessaoAtivaSincronizada(mesa);
+  if (!sessaoAtiva) {
+    return { ok: false, error: "Sessão da mesa não está ativa." };
+  }
+
+  const admin = createAdminSupabaseClient();
+  const { data: chamado, error } = await admin
+    .from("chamados_garcom")
+    .insert({
+      restaurante_id: mesa.restaurante_id,
+      mesa_id: mesa.id,
+      sessao_mesa_id: sessaoAtiva.id,
+      tipo: "atendimento",
+      status: "pendente",
+    })
+    .select("id")
+    .single();
+
+  if (error || !chamado) {
+    return { ok: false, error: "Não foi possível chamar o garçom agora." };
+  }
+
+  return { ok: true, chamadoId: chamado.id };
+}
+
+export async function solicitarFechamentoMesaCore(params: {
+  restauranteId: string;
+  mesaId: string;
+  modoFechamento: ModoFechamentoConta;
+  qtdPessoasDivisao?: number;
+}): Promise<{ ok: true; chamadoId: string } | { ok: false; error: string }> {
+  const mesa = await resolverMesaAtiva({
+    mesaId: params.mesaId,
+    restauranteId: params.restauranteId,
+  });
+  if (!mesa) {
+    return { ok: false, error: "Mesa não encontrada." };
+  }
+
+  const sessaoAtiva = await resolverSessaoAtivaSincronizada(mesa);
+  if (!sessaoAtiva) {
+    return { ok: false, error: "Sessão da mesa não está ativa." };
+  }
+
+  const admin = createAdminSupabaseClient();
+  const { data: chamado, error } = await admin
+    .from("chamados_garcom")
+    .insert({
+      restaurante_id: mesa.restaurante_id,
+      mesa_id: mesa.id,
+      sessao_mesa_id: sessaoAtiva.id,
+      tipo: "fechamento_conta",
+      status: "pendente",
+    })
+    .select("id")
+    .single();
+
+  if (error || !chamado) {
+    return {
+      ok: false,
+      error: "Não foi possível notificar o caixa agora. Tente novamente.",
+    };
+  }
+
+  await Promise.all([
+    admin
+      .from("mesas")
+      .update({ status: "fechamento_solicitado" })
+      .eq("id", mesa.id)
+      .eq("restaurante_id", mesa.restaurante_id)
+      .eq("status", "ocupada"),
+    admin
+      .from("sessoes_mesa")
+      .update({
+        modo_fechamento: params.modoFechamento,
+        qtd_pessoas_divisao: params.qtdPessoasDivisao ?? null,
+      })
+      .eq("id", sessaoAtiva.id)
+      .eq("restaurante_id", mesa.restaurante_id)
+      .eq("status", "ativa"),
+  ]);
+
+  return { ok: true, chamadoId: chamado.id };
 }

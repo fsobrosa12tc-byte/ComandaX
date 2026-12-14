@@ -15,7 +15,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
 import { createClient } from "@/lib/supabase/client";
-import { darBaixaCaixaAction } from "../actions";
 import { useAlertSound } from "../hooks/use-alert-sound";
 import type {
   CaixaBootstrapData,
@@ -240,40 +239,59 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
       "integral";
 
     startTransition(async () => {
-      const result = await darBaixaCaixaAction({
-        mesaId: sessaoSelecionada.mesa_id,
-        sessaoMesaId: sessaoSelecionada.id,
-        meioPagamentoCaixa: meioPagamento,
-        modoFechamento,
-        qtdPessoasDivisao:
-          detalhe?.qtdPessoasDivisao ?? sessaoSelecionada.qtd_pessoas_divisao,
-        valorBase,
-        ajusteGerencial: ajusteNumerico,
-      });
+      try {
+        const response = await fetch("/api/mesa/fechar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            mesaId: sessaoSelecionada.mesa_id,
+            sessaoMesaId: sessaoSelecionada.id,
+            meioPagamentoCaixa: meioPagamento,
+            modoFechamento,
+            qtdPessoasDivisao:
+              detalhe?.qtdPessoasDivisao ??
+              sessaoSelecionada.qtd_pessoas_divisao,
+            valorBase,
+            ajusteGerencial: ajusteNumerico,
+          }),
+        });
 
-      if (!result.ok || !result.data) {
-        setErrorMessage(result.error ?? "Erro ao dar baixa no caixa.");
-        return;
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: { valorFinal: number };
+        };
+
+        if (!response.ok || !payload.ok || !payload.data) {
+          setErrorMessage(payload.error ?? "Erro ao dar baixa no caixa.");
+          return;
+        }
+
+        const mesaId = sessaoSelecionada.mesa_id;
+        const sessaoId = sessaoSelecionada.id;
+        setSessoes((prev) => prev.filter((s) => s.id !== sessaoId));
+        setChamadosFechamento((prev) =>
+          prev.filter((c) => c.mesa_id !== mesaId)
+        );
+        setMesas((prev) =>
+          prev.map((m) =>
+            m.id === mesaId
+              ? { ...m, status: "livre", sessao_atual_id: null }
+              : m
+          )
+        );
+        setSessaoSelecionada(null);
+        setAjusteGerencialStr("0");
+        setFeedback(
+          `Baixa concluída (${formatCurrencyBRL(
+            payload.data.valorFinal
+          )})! Mesa liberada para o próximo cliente.`
+        );
+        router.refresh();
+      } catch {
+        setErrorMessage("Falha de comunicação ao fechar a mesa no caixa.");
       }
-
-      const mesaId = sessaoSelecionada.mesa_id;
-      const sessaoId = sessaoSelecionada.id;
-      setSessoes((prev) => prev.filter((s) => s.id !== sessaoId));
-      setChamadosFechamento((prev) => prev.filter((c) => c.mesa_id !== mesaId));
-      setMesas((prev) =>
-        prev.map((m) =>
-          m.id === mesaId
-            ? { ...m, status: "livre", sessao_atual_id: null }
-            : m
-        )
-      );
-      setSessaoSelecionada(null);
-      setAjusteGerencialStr("0");
-      setFeedback(
-        `Baixa concluída (${formatCurrencyBRL(
-          result.data.valorFinal
-        )})! Mesa liberada e sessão anterior encerrada.`
-      );
     });
   };
 
@@ -507,8 +525,10 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
               <div>
                 <h3 className="text-base font-semibold text-white">
-                  Baixa Gerencial • Mesa{" "}
-                  {mesaMap.get(sessaoSelecionada.mesa_id)?.numero_identificador}
+                  Baixa Gerencial •{" "}
+                  {formatMesaLabel(
+                    mesaMap.get(sessaoSelecionada.mesa_id)?.numero_identificador
+                  )}
                 </h3>
                 <p className="text-xs text-slate-400">
                   Registro presencial de recebimento (sem emissão fiscal)
@@ -601,7 +621,7 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
                 <span>
                   {isPending
                     ? "Encerrando comanda..."
-                    : "Confirmar Baixa e Liberar Mesa"}
+                    : "Confirmar Pagamento & Fechar Mesa"}
                 </span>
               </button>
             </footer>

@@ -11,7 +11,6 @@ import {
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import {
   chamarGarcomAction,
-  enviarPedidoMesaAction,
   solicitarFechamentoMesaAction,
 } from "../actions";
 import { formatCurrencyBRL } from "../format";
@@ -243,30 +242,54 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     const possuiConversaoIa = carrinho.some((item) => item.origemIaUpsell);
 
     startTransition(async () => {
-      const result = await enviarPedidoMesaAction({
-        restauranteId: initialData.restaurante.id,
-        mesaId: mesa.id,
-        sessaoMesaId: sessaoAtiva.id,
-        clienteNomeOpcional: clienteNome || null,
-        origemIaUpsell: possuiConversaoIa,
-        itens: carrinho.map((item) => ({
-          produtoId: item.produtoId,
-          quantidade: item.quantidade,
-          adicionalItemIds: item.adicionais.map((a) => a.item_id),
-          observacaoItem: item.observacaoItem || undefined,
-          origemIaUpsell: Boolean(item.origemIaUpsell),
-        })),
-      });
+      try {
+        const response = await fetch("/api/pedidos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            restauranteId: initialData.restaurante.id,
+            slug: initialData.restaurante.slug,
+            mesaId: mesa.id,
+            qrToken: mesa.qr_code_token,
+            sessaoMesaId: sessaoAtiva.id,
+            clienteNomeOpcional: clienteNome || null,
+            origemIaUpsell: possuiConversaoIa,
+            itens: carrinho.map((item) => ({
+              produtoId: item.produtoId,
+              quantidade: item.quantidade,
+              adicionalItemIds: item.adicionais.map((a) => a.item_id),
+              observacaoItem: item.observacaoItem || undefined,
+              origemIaUpsell: Boolean(item.origemIaUpsell),
+            })),
+          }),
+        });
 
-      if (!result.ok) {
-        setErrorMessage(result.error ?? "Não foi possível enviar o pedido.");
-        return;
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: { pedidoId: string; sessaoMesaId: string };
+        };
+
+        if (!response.ok || !payload.ok || !payload.data) {
+          setErrorMessage(
+            payload.error ?? "Não foi possível enviar o pedido."
+          );
+          if (response.status === 409) {
+            await verificarStatusViaApi();
+          }
+          return;
+        }
+
+        setCarrinho([]);
+        await syncPedidosSessao(payload.data.sessaoMesaId);
+        setActiveTab("comanda");
+        showToast("Pedido enviado para a cozinha!");
+      } catch {
+        setErrorMessage(
+          "Falha de conexão ao enviar seu pedido. Tente novamente."
+        );
       }
-
-      setCarrinho([]);
-      await syncPedidosSessao(sessaoAtiva.id);
-      setActiveTab("comanda");
-      showToast("Pedido enviado para a cozinha!");
     });
   };
 

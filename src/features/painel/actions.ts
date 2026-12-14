@@ -9,6 +9,7 @@ import type {
   SetorImpressao,
 } from "@/types/database.types";
 import { getAuthenticatedStaffContext } from "./data";
+import { fecharMesaStaffCore } from "./server-fechar-mesa";
 import type {
   ConsumoMesaDetalhe,
   ConsumoPedidoDetalhe,
@@ -420,108 +421,21 @@ export async function darBaixaCaixaAction(input: {
   valorBase: number;
   ajusteGerencial: number;
 }): Promise<PainelActionResult<{ valorFinal: number }>> {
-  const staff = await getAuthenticatedStaffContext();
-  if (!staff) {
-    return { ok: false, error: "Sessão de staff não autenticada." };
+  const result = await fecharMesaStaffCore({
+    mesaId: input.mesaId,
+    sessaoMesaId: input.sessaoMesaId,
+    meioPagamentoCaixa: input.meioPagamentoCaixa,
+    modoFechamento: input.modoFechamento,
+    qtdPessoasDivisao: input.qtdPessoasDivisao,
+    valorBase: input.valorBase,
+    ajusteGerencial: input.ajusteGerencial,
+  });
+
+  if (!result.ok) {
+    return { ok: false, error: result.error };
   }
 
-  const admin = createAdminSupabaseClient();
-
-  const { data: mesa } = await admin
-    .from("mesas")
-    .select("id, restaurante_id")
-    .eq("id", input.mesaId)
-    .maybeSingle();
-
-  if (!mesa) {
-    return { ok: false, error: "Mesa não encontrada." };
-  }
-
-  if (!staff.isMaster && mesa.restaurante_id !== staff.restauranteId) {
-    return { ok: false, error: "Acesso negado à mesa." };
-  }
-
-  const equipeUsuarioId =
-    mesa.restaurante_id === staff.restauranteId
-      ? staff.equipeUsuarioId
-      : await resolveEquipeUsuarioIdForRestaurante(
-          staff.userId,
-          mesa.restaurante_id
-        );
-
-  const valorFinal = Math.max(
-    0,
-    Number((input.valorBase + input.ajusteGerencial).toFixed(2))
-  );
-  const nowIso = new Date().toISOString();
-
-  const { error: sessaoError } = await admin
-    .from("sessoes_mesa")
-    .update({
-      status: "encerrada",
-      encerrada_em: nowIso,
-      encerrada_por_usuario_id: equipeUsuarioId,
-      modo_fechamento: input.modoFechamento,
-      qtd_pessoas_divisao: input.qtdPessoasDivisao ?? null,
-      meio_pagamento_caixa: input.meioPagamentoCaixa,
-      subtotal: Number(input.valorBase.toFixed(2)),
-      desconto_gerencial:
-        input.ajusteGerencial < 0
-          ? Number(Math.abs(input.ajusteGerencial).toFixed(2))
-          : 0,
-      acrescimo_gerencial:
-        input.ajusteGerencial > 0
-          ? Number(input.ajusteGerencial.toFixed(2))
-          : 0,
-      valor_total: valorFinal,
-    })
-    .eq("id", input.sessaoMesaId)
-    .eq("restaurante_id", mesa.restaurante_id)
-    .eq("mesa_id", mesa.id)
-    .eq("status", "ativa");
-
-  if (sessaoError) {
-    console.error("[BAIXA CAIXA ERROR]", sessaoError);
-    return {
-      ok: false,
-      error: `Erro ao encerrar sessão da mesa no caixa: ${sessaoError.message}`,
-    };
-  }
-
-  // Libera mesa imediatamente e invalida sessão anterior no celular do cliente
-  const { error: mesaError } = await admin
-    .from("mesas")
-    .update({
-      status: "livre",
-      sessao_atual_id: null,
-    })
-    .eq("id", mesa.id)
-    .eq("restaurante_id", mesa.restaurante_id);
-
-  if (mesaError) {
-    console.error("[BAIXA CAIXA MESA ERROR]", mesaError);
-    return {
-      ok: false,
-      error: `Sessão encerrada, mas houve falha ao liberar a mesa: ${mesaError.message}`,
-    };
-  }
-
-  // Marca todos os chamados pendentes da mesa/sessão como atendidos
-  await admin
-    .from("chamados_garcom")
-    .update({
-      status: "atendido",
-      atendido_por_usuario_id: equipeUsuarioId,
-      atendido_em: nowIso,
-    })
-    .eq("restaurante_id", mesa.restaurante_id)
-    .or(`mesa_id.eq.${mesa.id},sessao_mesa_id.eq.${input.sessaoMesaId}`)
-    .eq("status", "pendente");
-
-  revalidatePath("/painel/caixa");
-  revalidatePath("/painel/salao");
-
-  return { ok: true, data: { valorFinal } };
+  return { ok: true, data: { valorFinal: result.data.valorFinal } };
 }
 
 export async function carregarConsumoMesaAction(input: {

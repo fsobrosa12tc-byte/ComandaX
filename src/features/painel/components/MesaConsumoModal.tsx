@@ -3,6 +3,7 @@
 import {
   ArrowRight,
   Clock,
+  DoorOpen,
   Receipt,
   User,
   UtensilsCrossed,
@@ -21,6 +22,7 @@ interface MesaConsumoModalProps {
   isSubmitting: boolean;
   onClose: () => void;
   onSolicitarFechamento: (mesaId: string, sessaoMesaId: string) => void;
+  onFecharMesa: (mesaId: string, sessaoMesaId: string) => void;
 }
 
 const PEDIDO_STATUS_BADGE: Record<
@@ -66,7 +68,9 @@ export function MesaConsumoModal({
   isSubmitting,
   onClose,
   onSolicitarFechamento,
+  onFecharMesa,
 }: MesaConsumoModalProps) {
+  const [confirmandoFechamento, setConfirmandoFechamento] = useState(false);
   const [duracao, setDuracao] = useState("0 min");
 
   useEffect(() => {
@@ -281,6 +285,44 @@ export function MesaConsumoModal({
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
+
+            {confirmandoFechamento ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3">
+                <p className="text-xs font-medium text-rose-200">
+                  Encerrar esta sessão e liberar {formatMesaLabel(mesaNumero)} imediatamente para o próximo cliente?
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => setConfirmandoFechamento(false)}
+                    className="rounded-lg border border-slate-700 bg-[#090E1A] px-3 py-1.5 text-xs font-semibold text-slate-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() =>
+                      onFecharMesa(detalhe.mesa.id, detalhe.sessao.id)
+                    }
+                    className="rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-60"
+                  >
+                    {isSubmitting ? "Liberando..." : "Confirmar Liberação"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setConfirmandoFechamento(true)}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
+              >
+                <DoorOpen className="h-4 w-4" />
+                <span>Fechar Mesa (Liberar p/ Próximo Cliente)</span>
+              </button>
+            )}
           </footer>
         ) : null}
       </div>

@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
 import { getPublicAppOrigin } from "@/lib/app-url";
@@ -89,6 +90,7 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const { playAlert } = useAlertSound();
   const restauranteId = initialData.staff.restauranteId;
@@ -285,6 +287,52 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
           : null
       );
       showFeedback("Solicitação de fechamento enviada ao Caixa!");
+    });
+  };
+
+  const handleFecharMesaModal = (mesaId: string, sessaoMesaId: string) => {
+    setErrorMessage(null);
+    setConsumoError(null);
+    startTransition(async () => {
+      try {
+        const response = await fetch("/api/mesa/fechar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            mesaId,
+            sessaoMesaId,
+          }),
+        });
+
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          error?: string;
+        };
+
+        if (!response.ok || !payload.ok) {
+          setConsumoError(
+            payload.error ?? "Erro ao encerrar e liberar a mesa."
+          );
+          return;
+        }
+
+        setMesas((prev) =>
+          prev.map((m) =>
+            m.id === mesaId
+              ? { ...m, status: "livre", sessao_atual_id: null }
+              : m
+          )
+        );
+        setChamados((prev) => prev.filter((c) => c.mesa_id !== mesaId));
+        setMesaConsumoAlvo(null);
+        setConsumoDetalhe(null);
+        setConsumoError(null);
+        showFeedback("Mesa encerrada e liberada para o próximo cliente!");
+        router.refresh();
+      } catch {
+        setConsumoError("Falha de conexão ao liberar a mesa.");
+      }
     });
   };
 
@@ -556,6 +604,7 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
             setConsumoError(null);
           }}
           onSolicitarFechamento={handleSolicitarFechamentoModal}
+          onFecharMesa={handleFecharMesaModal}
         />
       ) : null}
 

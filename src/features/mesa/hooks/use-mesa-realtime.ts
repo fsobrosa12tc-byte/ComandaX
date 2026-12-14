@@ -69,6 +69,7 @@ export function useMesaRealtime({
   const supabase = useMemo(() => createClient(), []);
   const onSessaoEncerradaRef = useRef(onSessaoEncerrada);
   const sessaoAtivaIdRef = useRef<string | null>(initialSessao?.id ?? null);
+  const mesaStatusRef = useRef<MesaPublica["status"]>(initialMesa.status);
   const produtosNomeMapRef = useRef<Map<string, string>>(
     new Map(initialProdutos.map((p) => [p.id, p.nome]))
   );
@@ -76,6 +77,10 @@ export function useMesaRealtime({
   useEffect(() => {
     sessaoAtivaIdRef.current = sessaoAtiva?.id ?? null;
   }, [sessaoAtiva?.id]);
+
+  useEffect(() => {
+    mesaStatusRef.current = mesa.status;
+  }, [mesa.status]);
 
   useEffect(() => {
     onSessaoEncerradaRef.current = onSessaoEncerrada;
@@ -171,7 +176,6 @@ export function useMesaRealtime({
       if (!payload.ok || !payload.mesa) return;
 
       const apiMesa = payload.mesa;
-      setMesa(apiMesa);
 
       if (
         (apiMesa.status === "ocupada" ||
@@ -180,29 +184,54 @@ export function useMesaRealtime({
         payload.sessaoAtiva
       ) {
         const estavaBloqueada = !sessaoAtivaIdRef.current;
-        setSessaoAtiva({
-          ...payload.sessaoAtiva,
-          valor_total: Number(payload.sessaoAtiva.valor_total),
-        });
-        setAberturaSolicitada(false);
-        await syncPedidosSessao(payload.sessaoAtiva.id);
-        if (estavaBloqueada) {
+        const sessaoMudou = sessaoAtivaIdRef.current !== payload.sessaoAtiva.id;
+        const statusMudou = mesaStatusRef.current !== apiMesa.status;
+
+        if (estavaBloqueada || sessaoMudou || statusMudou) {
+          setMesa(apiMesa);
+          setSessaoAtiva({
+            ...payload.sessaoAtiva,
+            valor_total: Number(payload.sessaoAtiva.valor_total),
+          });
+          setAberturaSolicitada(false);
+        }
+
+        if (estavaBloqueada || sessaoMudou) {
+          await syncPedidosSessao(payload.sessaoAtiva.id);
           router.refresh();
         }
         return;
       }
 
-      if (apiMesa.status === "livre" || apiMesa.sessao_atual_id === null) {
-        const tinhaSessao = Boolean(sessaoAtivaIdRef.current);
+      if (
+        apiMesa.status === "livre" ||
+        apiMesa.sessao_atual_id === null ||
+        !payload.sessaoAtiva
+      ) {
+        const estavaAtiva =
+          Boolean(sessaoAtivaIdRef.current) ||
+          mesaStatusRef.current === "ocupada" ||
+          mesaStatusRef.current === "fechamento_solicitado";
+
+        if (estavaAtiva || mesaStatusRef.current !== apiMesa.status) {
+          setMesa({
+            ...apiMesa,
+            status: apiMesa.status === "aguardando_abertura" ? "aguardando_abertura" : "livre",
+            sessao_atual_id: null,
+          });
+        }
         setSessaoAtiva(null);
         setPedidos([]);
         setAberturaSolicitada(Boolean(payload.aberturaSolicitada));
-        if (tinhaSessao) {
+
+        if (estavaAtiva) {
           onSessaoEncerradaRef.current?.();
+          router.refresh();
         }
         return;
       }
 
+      setMesa(apiMesa);
       setAberturaSolicitada(Boolean(payload.aberturaSolicitada));
     } catch {
       // Ignore transient network errors during background polling.
@@ -261,10 +290,12 @@ export function useMesaRealtime({
             setAberturaSolicitada(true);
           }
           if (updated.status === "livre" || updated.sessao_atual_id === null) {
+            setMesa({ ...updated, status: "livre", sessao_atual_id: null });
             setAberturaSolicitada(false);
             setSessaoAtiva(null);
             setPedidos([]);
             onSessaoEncerradaRef.current?.();
+            router.refresh();
             return;
           }
           if (updated.status === "ocupada" || updated.sessao_atual_id) {
@@ -301,10 +332,16 @@ export function useMesaRealtime({
             void syncPedidosSessao(row.id);
             router.refresh();
           } else if (row.status === "encerrada") {
+            setMesa((prev) => ({
+              ...prev,
+              status: "livre",
+              sessao_atual_id: null,
+            }));
             setSessaoAtiva(null);
             setPedidos([]);
             setAberturaSolicitada(false);
             onSessaoEncerradaRef.current?.();
+            router.refresh();
           }
         }
       )
@@ -362,15 +399,15 @@ export function useMesaRealtime({
       !sessaoAtiva ||
       mesa.status === "livre" ||
       mesa.status === "aguardando_abertura";
-
-    if (!waitingForUnlock) return;
+    const pollIntervalMs = waitingForUnlock ? 2500 : 3000;
 
     const intervalId = window.setInterval(() => {
+      if (document.hidden) return;
       void verificarStatusViaApi();
-    }, 2500);
+    }, pollIntervalMs);
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
+      if (!document.hidden && document.visibilityState === "visible") {
         void verificarStatusViaApi();
       }
     };
