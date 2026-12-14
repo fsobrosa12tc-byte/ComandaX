@@ -34,7 +34,8 @@ export type StatusImpressao = "pendente" | "impresso" | "erro";
 export type TipoChamado =
   | "abertura_mesa"
   | "atendimento"
-  | "fechamento_conta";
+  | "fechamento_conta"
+  | "troca_mesa";
 export type TipoChamadoGarcom = TipoChamado;
 export type StatusChamado = "pendente" | "atendido";
 export type StatusChamadoGarcom = StatusChamado;
@@ -784,6 +785,7 @@ export interface Database {
           id: string;
           restaurante_id: string;
           mesa_id: string;
+          mesa_destino_id: string | null;
           sessao_mesa_id: string | null;
           tipo: TipoChamado;
           status: StatusChamado;
@@ -795,6 +797,7 @@ export interface Database {
           id?: string;
           restaurante_id: string;
           mesa_id: string;
+          mesa_destino_id?: string | null;
           sessao_mesa_id?: string | null;
           tipo: TipoChamado;
           status?: StatusChamado;
@@ -806,6 +809,7 @@ export interface Database {
           id?: string;
           restaurante_id?: string;
           mesa_id?: string;
+          mesa_destino_id?: string | null;
           sessao_mesa_id?: string | null;
           tipo?: TipoChamado;
           status?: StatusChamado;

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowLeftRight,
   BellRing,
   CheckCircle2,
   DoorOpen,
@@ -10,6 +11,7 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -67,10 +69,16 @@ interface SalaoShellProps {
 
 export function SalaoShell({ initialData }: SalaoShellProps) {
   const [mesas, setMesas] = useState<MesaOperacional[]>(initialData.mesas);
+  const [sessaoIdsComConsumo, setSessaoIdsComConsumo] = useState<Set<string>>(
+    () => new Set(initialData.sessaoIdsComConsumo)
+  );
   const [chamados, setChamados] = useState<ChamadoOperacional[]>(
     initialData.chamadosPendentes
   );
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [confirmCancelarMesaId, setConfirmCancelarMesaId] = useState<
+    string | null
+  >(null);
   const [mesaAssistida, setMesaAssistida] = useState<MesaOperacional | null>(
     null
   );
@@ -88,6 +96,21 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
   const supabase = useMemo(() => createClient(), []);
   const { playAlert, volume, setVolume } = useAlertSound();
   const restauranteId = initialData.staff.restauranteId;
+  const canManageSalao =
+    initialData.staff.isMaster ||
+    initialData.staff.role === "garcom" ||
+    initialData.staff.role === "gerente" ||
+    initialData.staff.role === "owner";
+
+  useEffect(() => {
+    setMesas(initialData.mesas);
+    setSessaoIdsComConsumo(new Set(initialData.sessaoIdsComConsumo));
+    setChamados(initialData.chamadosPendentes);
+  }, [
+    initialData.chamadosPendentes,
+    initialData.mesas,
+    initialData.sessaoIdsComConsumo,
+  ]);
   const volumePercent = Math.round(volume * 100);
   const VolumeIcon =
     !soundEnabled || volumePercent === 0
@@ -159,12 +182,33 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
           }
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "pedidos",
+          filter: `restaurante_id=eq.${restauranteId}`,
+        },
+        (payload) => {
+          const row = payload.new as { sessao_mesa_id?: string; status?: string };
+          if (row?.sessao_mesa_id && row.status !== "cancelado") {
+            setSessaoIdsComConsumo((prev) => {
+              const next = new Set(prev);
+              next.add(row.sessao_mesa_id!);
+              return next;
+            });
+          } else {
+            router.refresh();
+          }
+        }
+      )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [playAlert, restauranteId, soundEnabled, supabase]);
+  }, [playAlert, restauranteId, router, soundEnabled, supabase]);
 
   const showFeedback = (msg: string) => {
     setFeedback(msg);
@@ -305,10 +349,104 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
     });
   };
 
+  const handleResponderTrocaMesa = (
+    chamado: ChamadoOperacional,
+    acao: "autorizar" | "recusar"
+  ) => {
+    setErrorMessage(null);
+    startTransition(async () => {
+      try {
+        const res = await fetch("/api/salao/autorizar-troca", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            chamadoId: chamado.id,
+            mesaOrigemId: chamado.mesa_id,
+            mesaDestinoId: chamado.mesa_destino_id,
+            acao,
+          }),
+        });
+        const payload = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: { recusada: boolean; novaMesaNumero?: string };
+        };
+        if (!res.ok || !payload.ok) {
+          setErrorMessage(payload.error ?? "Erro ao processar troca de mesa.");
+          return;
+        }
+        setChamados((prev) => prev.filter((c) => c.id !== chamado.id));
+        if (payload.data?.recusada) {
+          showFeedback("Solicitação de troca recusada.");
+        } else {
+          showFeedback(
+            `Troca autorizada! Comanda transferida para ${formatMesaLabel(
+              payload.data?.novaMesaNumero
+            )}.`
+          );
+        }
+        router.refresh();
+      } catch {
+        setErrorMessage("Falha de comunicação ao responder troca de mesa.");
+      }
+    });
+  };
+
+  const handleCancelarMesaVazia = (
+    mesaId: string,
+    sessaoMesaId?: string | null
+  ) => {
+    setErrorMessage(null);
+    setConsumoError(null);
+    startTransition(async () => {
+      try {
+        const res = await fetch("/api/salao/cancelar-mesa-vazia", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            mesaId,
+            sessaoMesaId: sessaoMesaId ?? null,
+          }),
+        });
+        const payload = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!res.ok || !payload.ok) {
+          const msg =
+            payload.error ?? "Não foi possível cancelar a abertura da mesa.";
+          setErrorMessage(msg);
+          setConsumoError(msg);
+          return;
+        }
+        setConfirmCancelarMesaId(null);
+        setMesas((prev) =>
+          prev.map((m) =>
+            m.id === mesaId
+              ? { ...m, status: "livre", sessao_atual_id: null }
+              : m
+          )
+        );
+        setChamados((prev) => prev.filter((c) => c.mesa_id !== mesaId));
+        setMesaConsumoAlvo(null);
+        setConsumoDetalhe(null);
+        showFeedback("Abertura cancelada sem consumo. Mesa retornou para Livre.");
+        router.refresh();
+      } catch {
+        setErrorMessage("Falha de comunicação ao cancelar abertura da mesa.");
+      }
+    });
+  };
+
   const chamadosPrioritarios = useMemo(
     () =>
       chamados.filter(
-        (c) => c.tipo === "abertura_mesa" || c.tipo === "atendimento"
+        (c) =>
+          c.tipo === "abertura_mesa" ||
+          c.tipo === "atendimento" ||
+          c.tipo === "troca_mesa"
       ),
     [chamados]
   );
@@ -416,20 +554,51 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
             {chamadosPrioritarios.map((chamado) => {
               const mesa = mesaMap.get(chamado.mesa_id);
               const isAbertura = chamado.tipo === "abertura_mesa";
+              const isTroca = chamado.tipo === "troca_mesa";
+              const mesaDestino =
+                isTroca && chamado.mesa_destino_id
+                  ? mesaMap.get(chamado.mesa_destino_id)
+                  : undefined;
 
               return (
                 <div
                   key={chamado.id}
-                  className={`flex items-center justify-between gap-4 rounded-2xl border p-4 ${
-                    isAbertura
-                      ? "border-amber-500/60 bg-amber-500/15"
-                      : "border-cyan-500/50 bg-cyan-500/10"
+                  className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 ${
+                    isTroca
+                      ? "border-emerald-500/60 bg-emerald-500/15"
+                      : isAbertura
+                        ? "border-amber-500/60 bg-amber-500/15"
+                        : "border-cyan-500/50 bg-cyan-500/10"
                   }`}
                 >
                   <div>
-                    <p className="text-sm font-semibold text-white">
-                      {mesa ? formatMesaLabel(mesa.numero_identificador) : "Mesa —"} •{" "}
-                      {isAbertura ? "Solicitou Abertura" : "Chamou Garçom"}
+                    <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                      {isTroca ? (
+                        <ArrowLeftRight className="h-4 w-4 text-emerald-400" />
+                      ) : null}
+                      <span>
+                        {isTroca
+                          ? `${
+                              mesa
+                                ? formatMesaLabel(mesa.numero_identificador)
+                                : "Mesa —"
+                            } solicita troca para ${
+                              mesaDestino
+                                ? formatMesaLabel(
+                                    mesaDestino.numero_identificador
+                                  )
+                                : "outra mesa"
+                            }`
+                          : `${
+                              mesa
+                                ? formatMesaLabel(mesa.numero_identificador)
+                                : "Mesa —"
+                            } • ${
+                              isAbertura
+                                ? "Solicitou Abertura"
+                                : "Chamou Garçom"
+                            }`}
+                      </span>
                     </p>
                     <p className="mt-0.5 text-xs text-slate-300">
                       Recebido às{" "}
@@ -440,7 +609,38 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                     </p>
                   </div>
 
-                  {isAbertura ? (
+                  {isTroca ? (
+                    canManageSalao ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() =>
+                            handleResponderTrocaMesa(chamado, "autorizar")
+                          }
+                          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
+                        >
+                          <ArrowLeftRight className="h-4 w-4" />
+                          <span>Autorizar Troca</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() =>
+                            handleResponderTrocaMesa(chamado, "recusar")
+                          }
+                          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-slate-700 bg-[#090E1A] px-3.5 text-xs font-semibold text-slate-300 transition-colors hover:border-rose-500/50 hover:text-rose-300 disabled:opacity-60"
+                        >
+                          <X className="h-4 w-4" />
+                          <span>Recusar</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] font-medium text-slate-300">
+                        Aguardando Garçom/Gerente
+                      </span>
+                    )
+                  ) : isAbertura ? (
                     <button
                       type="button"
                       disabled={isPending}
@@ -600,6 +800,54 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                       <span>Pedido Assistido</span>
                     </button>
                   )}
+
+                  {canManageSalao &&
+                  (mesa.status === "aguardando_abertura" ||
+                    (mesa.status === "ocupada" &&
+                      Boolean(mesa.sessao_atual_id) &&
+                      !sessaoIdsComConsumo.has(mesa.sessao_atual_id!))) ? (
+                    confirmCancelarMesaId === mesa.id ? (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex items-center gap-1.5"
+                      >
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => setConfirmCancelarMesaId(null)}
+                          className="flex-1 rounded-lg border border-slate-700 bg-[#090E1A] py-1.5 text-[11px] font-semibold text-slate-300"
+                        >
+                          Voltar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() =>
+                            handleCancelarMesaVazia(
+                              mesa.id,
+                              mesa.sessao_atual_id
+                            )
+                          }
+                          className="flex-1 rounded-lg bg-rose-600 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
+                        >
+                          Confirmar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmCancelarMesaId(mesa.id);
+                        }}
+                        className="flex min-h-9 w-full items-center justify-center gap-1 rounded-xl border border-rose-500/35 bg-rose-950/20 px-2.5 text-[11px] font-semibold text-rose-300 transition-colors hover:bg-rose-950/45 disabled:opacity-60"
+                      >
+                        <X className="h-3 w-3" />
+                        <span>Cancelar Abertura (Sem Consumo)</span>
+                      </button>
+                    )
+                  ) : null}
                 </div>
               </div>
             );
@@ -631,6 +879,8 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
           }}
           onSolicitarFechamento={handleSolicitarFechamentoModal}
           onFecharMesa={handleFecharMesaModal}
+          canCancelarSemConsumo={canManageSalao}
+          onCancelarMesaVazia={handleCancelarMesaVazia}
         />
       ) : null}
 

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { chamarGarcomAction } from "../actions";
-import { formatCurrencyBRL, getSaldoAbertoItem } from "../format";
+import { formatCurrencyBRL, formatMesaLabel, getSaldoAbertoItem } from "../format";
 import { useMesaRealtime } from "../hooks/use-mesa-realtime";
 import type {
   ItemCarrinhoLocal,
@@ -24,6 +24,7 @@ import { FechamentoDrawer } from "./FechamentoDrawer";
 import { MinhaComandaTab } from "./MinhaComandaTab";
 import { ProdutoDrawer } from "./ProdutoDrawer";
 import { TravaAntiTrote } from "./TravaAntiTrote";
+import { TrocaMesaDrawer } from "./TrocaMesaDrawer";
 import { UpsellChefCard } from "./UpsellChefCard";
 
 const STORAGE_NAME_KEY = "comandax_cliente_primeiro_nome";
@@ -41,6 +42,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
   const [carrinho, setCarrinho] = useState<ItemCarrinhoLocal[]>([]);
   const [clienteNome, setClienteNome] = useState("");
   const [fechamentoOpen, setFechamentoOpen] = useState(false);
+  const [trocaMesaOpen, setTrocaMesaOpen] = useState(false);
   const [fechamentoSolicitado, setFechamentoSolicitado] = useState(
     initialData.mesa.status === "fechamento_solicitado"
   );
@@ -65,6 +67,36 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     }
   }, [cartStorageKey]);
 
+  const handleMesaMigrada = useCallback(
+    (info: {
+      novaMesaId: string;
+      novaMesaNumero: string;
+      novaMesaQrToken: string;
+      slug: string;
+    }) => {
+      try {
+        const oldCart = window.localStorage.getItem(cartStorageKey);
+        if (oldCart) {
+          window.localStorage.setItem(
+            `comandax_mesa_cart_${info.novaMesaId}`,
+            oldCart
+          );
+          window.localStorage.removeItem(cartStorageKey);
+        }
+      } catch {
+        // Ignore storage errors in private mode.
+      }
+      setTrocaMesaOpen(false);
+      setFechamentoOpen(false);
+      setToastMessage(
+        `Troca autorizada para ${formatMesaLabel(
+          info.novaMesaNumero
+        )}! Redirecionando...`
+      );
+    },
+    [cartStorageKey]
+  );
+
   const {
     mesa,
     sessaoAtiva,
@@ -85,6 +117,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     initialProdutos: initialData.produtos,
     initialPedidos: initialData.pedidos,
     onSessaoEncerrada: handleSessaoEncerrada,
+    onMesaMigrada: handleMesaMigrada,
   });
 
   useEffect(() => {
@@ -445,6 +478,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
           mesaNumero={mesa.numero_identificador}
           restauranteNome={initialData.restaurante.nome}
           onSelectProduto={setSelectedProduto}
+          onAbrirTrocaMesa={() => setTrocaMesaOpen(true)}
         />
       ) : (
         <MinhaComandaTab
@@ -454,6 +488,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
           totalPagoPorValor={totalPagoParcialValor}
           fechamentoSolicitado={fechamentoSolicitado}
           onAbrirFechamento={() => setFechamentoOpen(true)}
+          onAbrirTrocaMesa={() => setTrocaMesaOpen(true)}
         />
       )}
 
@@ -604,6 +639,25 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
           isSubmitting={isPending}
           onClose={() => setFechamentoOpen(false)}
           onConfirm={handleConfirmarFechamento}
+        />
+      ) : null}
+
+      {trocaMesaOpen ? (
+        <TrocaMesaDrawer
+          restauranteId={initialData.restaurante.id}
+          slug={initialData.restaurante.slug}
+          mesaAtualId={mesa.id}
+          mesaAtualNumero={mesa.numero_identificador}
+          qrToken={mesa.qr_code_token}
+          onClose={() => setTrocaMesaOpen(false)}
+          onSuccess={(destinoNumero) => {
+            setTrocaMesaOpen(false);
+            showToast(
+              `Solicitação de troca para a ${formatMesaLabel(
+                destinoNumero
+              )} enviada. Aguardando autorização do garçom...`
+            );
+          }}
         />
       ) : null}
     </div>

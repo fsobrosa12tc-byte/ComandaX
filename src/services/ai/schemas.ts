@@ -11,6 +11,7 @@ export const UpsellCartItemSchema = z.object({
 export const UpsellCatalogProductSchema = z.object({
   produtoId: z.string().min(1),
   nome: z.string().min(1).max(120),
+  descricao: z.string().max(240).nullable().optional(),
   preco: z.number().nonnegative(),
   categoriaNome: z.string().max(80).optional(),
   destinoImpressao: z.enum(["cozinha", "bar", "copa"]).optional(),
@@ -22,7 +23,7 @@ export const UpsellCatalogProductSchema = z.object({
 export const UpsellRequestSchema = z.object({
   restauranteId: z.string().uuid(),
   itensCarrinho: z.array(UpsellCartItemSchema).min(1).max(30),
-  produtosDisponiveis: z.array(UpsellCatalogProductSchema).max(60),
+  produtosDisponiveis: z.array(UpsellCatalogProductSchema).max(60).optional().default([]),
 });
 
 export const UpsellSuggestionSchema = z.object({

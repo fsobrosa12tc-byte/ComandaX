@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowLeftRight,
   CheckCircle2,
   ChefHat,
   Clock,
@@ -25,6 +26,7 @@ interface MinhaComandaTabProps {
   totalPagoPorValor?: number;
   fechamentoSolicitado: boolean;
   onAbrirFechamento: () => void;
+  onAbrirTrocaMesa: () => void;
 }
 
 const STATUS_BADGE: Record<
@@ -65,6 +67,7 @@ export function MinhaComandaTab({
   totalPagoPorValor = 0,
   fechamentoSolicitado,
   onAbrirFechamento,
+  onAbrirTrocaMesa,
 }: MinhaComandaTabProps) {
   const totalPagoPorItens = pedidos
     .filter((p) => p.status !== "cancelado")
@@ -84,9 +87,19 @@ export function MinhaComandaTab({
             <p className="text-xs font-medium text-cyan-400">
               {formatMesaLabel(mesaNumero)} • Sincronizada em tempo real
             </p>
-            <h2 className="mt-0.5 text-lg font-semibold text-white">
-              Minha Comanda
-            </h2>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-semibold text-white">
+                Minha Comanda
+              </h2>
+              <button
+                type="button"
+                onClick={onAbrirTrocaMesa}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-[#090E1A] px-2.5 py-1 text-[11px] font-medium text-cyan-300 transition-colors hover:border-cyan-500/50"
+              >
+                <ArrowLeftRight className="h-3 w-3" />
+                <span>Trocar de Mesa</span>
+              </button>
+            </div>
           </div>
           <div className="text-right">
             <p className="text-[11px] text-slate-400">

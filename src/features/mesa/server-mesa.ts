@@ -267,11 +267,21 @@ export async function solicitarAberturaMesaCore(
   };
 }
 
-export async function obterStatusMesaCore(params: MesaLookupParams): Promise<{
+export interface MigracaoMesaInfo {
+  novaMesaId: string;
+  novaMesaNumero: string;
+  novaMesaQrToken: string;
+  slug: string;
+}
+
+export async function obterStatusMesaCore(
+  params: MesaLookupParams & { sessaoIdAtual?: string | null }
+): Promise<{
   mesa: MesaPublica;
   sessaoAtiva: SessaoMesaPublica | null;
   aberturaSolicitada: boolean;
   totalPagoParcialValor: number;
+  migracaoMesa: MigracaoMesaInfo | null;
 } | null> {
   const mesa = await resolverMesaAtiva(params);
   if (!mesa) {
@@ -280,6 +290,42 @@ export async function obterStatusMesaCore(params: MesaLookupParams): Promise<{
 
   const admin = createAdminSupabaseClient();
   const sessaoAtiva = await resolverSessaoAtivaSincronizada(mesa);
+
+  let migracaoMesa: MigracaoMesaInfo | null = null;
+  if (!sessaoAtiva && params.sessaoIdAtual && UUID_REGEX.test(params.sessaoIdAtual)) {
+    const { data: sessaoMigrada } = await admin
+      .from("sessoes_mesa")
+      .select("id, mesa_id, status")
+      .eq("id", params.sessaoIdAtual)
+      .eq("restaurante_id", mesa.restaurante_id)
+      .eq("status", "ativa")
+      .maybeSingle();
+
+    if (sessaoMigrada && sessaoMigrada.mesa_id !== mesa.id) {
+      const [{ data: novaMesa }, { data: rest }] = await Promise.all([
+        admin
+          .from("mesas")
+          .select("id, numero_identificador, qr_code_token, ativa")
+          .eq("id", sessaoMigrada.mesa_id)
+          .eq("restaurante_id", mesa.restaurante_id)
+          .maybeSingle(),
+        admin
+          .from("restaurantes")
+          .select("slug")
+          .eq("id", mesa.restaurante_id)
+          .maybeSingle(),
+      ]);
+
+      if (novaMesa?.ativa && rest?.slug) {
+        migracaoMesa = {
+          novaMesaId: novaMesa.id,
+          novaMesaNumero: novaMesa.numero_identificador,
+          novaMesaQrToken: novaMesa.qr_code_token,
+          slug: rest.slug,
+        };
+      }
+    }
+  }
 
   const statusAtualizado: MesaPublica["status"] = sessaoAtiva
     ? mesa.status === "fechamento_solicitado"
@@ -336,6 +382,7 @@ export async function obterStatusMesaCore(params: MesaLookupParams): Promise<{
     sessaoAtiva,
     aberturaSolicitada,
     totalPagoParcialValor,
+    migracaoMesa,
   };
 }
 
@@ -725,6 +772,191 @@ export async function chamarGarcomCore(params: {
   }
 
   return { ok: true, chamadoId: chamado.id };
+}
+
+export async function listarMesasLivresCore(params: {
+  restauranteId?: string | null;
+  slug?: string | null;
+  excludeMesaId?: string | null;
+}): Promise<Array<{ id: string; numero_identificador: string }>> {
+  const admin = createAdminSupabaseClient();
+  const restauranteIdParam = normalizeText(params.restauranteId);
+  const slugParam = normalizeText(params.slug).toLowerCase();
+
+  let targetRestauranteId: string | null = null;
+  if (restauranteIdParam && UUID_REGEX.test(restauranteIdParam)) {
+    targetRestauranteId = restauranteIdParam;
+  } else if (slugParam) {
+    const { data: rest } = await admin
+      .from("restaurantes")
+      .select("id")
+      .eq("slug", slugParam)
+      .eq("ativo", true)
+      .maybeSingle();
+    targetRestauranteId = rest?.id ?? null;
+  }
+
+  if (!targetRestauranteId) return [];
+
+  let query = admin
+    .from("mesas")
+    .select("id, numero_identificador")
+    .eq("restaurante_id", targetRestauranteId)
+    .eq("ativa", true)
+    .eq("status", "livre")
+    .order("numero_identificador", { ascending: true });
+
+  if (params.excludeMesaId && UUID_REGEX.test(params.excludeMesaId)) {
+    query = query.neq("id", params.excludeMesaId);
+  }
+
+  const { data } = await query;
+  return data ?? [];
+}
+
+export async function solicitarTrocaMesaCore(params: {
+  restauranteId?: string | null;
+  slug?: string | null;
+  mesaId?: string | null;
+  qrToken?: string | null;
+  mesaDestinoId: string;
+}): Promise<
+  | {
+      ok: true;
+      data: { chamadoId: string; mesaDestinoNumero: string };
+    }
+  | { ok: false; statusCode: number; error: string }
+> {
+  if (!UUID_REGEX.test(params.mesaDestinoId)) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Mesa de destino inválida.",
+    };
+  }
+
+  const mesa = await resolverMesaAtiva({
+    mesaId: params.mesaId,
+    qrToken: params.qrToken,
+    restauranteId: params.restauranteId,
+    slug: params.slug,
+  });
+  if (!mesa) {
+    return { ok: false, statusCode: 404, error: "Mesa atual não encontrada." };
+  }
+
+  const sessaoAtiva = await resolverSessaoAtivaSincronizada(mesa);
+  if (!sessaoAtiva) {
+    return {
+      ok: false,
+      statusCode: 409,
+      error: "A sessão da mesa precisa estar ativa para solicitar troca.",
+    };
+  }
+
+  if (params.mesaDestinoId === mesa.id) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Escolha uma mesa diferente da mesa atual.",
+    };
+  }
+
+  const admin = createAdminSupabaseClient();
+
+  const { data: mesaDestino } = await admin
+    .from("mesas")
+    .select("id, restaurante_id, numero_identificador, status, ativa")
+    .eq("id", params.mesaDestinoId)
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("ativa", true)
+    .maybeSingle();
+
+  if (!mesaDestino || mesaDestino.status !== "livre") {
+    return {
+      ok: false,
+      statusCode: 409,
+      error: "A mesa escolhida não está mais livre. Escolha outra mesa.",
+    };
+  }
+
+  const { data: existente } = await admin
+    .from("chamados_garcom")
+    .select("id")
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("mesa_id", mesa.id)
+    .eq("tipo", "troca_mesa")
+    .eq("status", "pendente")
+    .limit(1)
+    .maybeSingle();
+
+  if (existente?.id) {
+    const { error: updateErr } = await admin
+      .from("chamados_garcom")
+      .update({
+        mesa_destino_id: mesaDestino.id,
+        sessao_mesa_id: sessaoAtiva.id,
+      })
+      .eq("id", existente.id)
+      .eq("restaurante_id", mesa.restaurante_id);
+
+    if (updateErr) {
+      console.error("[SOLICITAR TROCA UPDATE ERROR]", updateErr);
+      return {
+        ok: false,
+        statusCode: 500,
+        error:
+          "Não foi possível atualizar a solicitação de troca. Execute a migration 006_troca_mesa_cancelamento.sql se ainda não aplicada.",
+      };
+    }
+
+    return {
+      ok: true,
+      data: {
+        chamadoId: existente.id,
+        mesaDestinoNumero: mesaDestino.numero_identificador,
+      },
+    };
+  }
+
+  const { data: chamado, error: insertErr } = await admin
+    .from("chamados_garcom")
+    .insert({
+      restaurante_id: mesa.restaurante_id,
+      mesa_id: mesa.id,
+      mesa_destino_id: mesaDestino.id,
+      sessao_mesa_id: sessaoAtiva.id,
+      tipo: "troca_mesa",
+      status: "pendente",
+    })
+    .select("id")
+    .single();
+
+  if (insertErr || !chamado) {
+    console.error("[SOLICITAR TROCA INSERT ERROR]", insertErr);
+    const msg = insertErr?.message ?? "";
+    if (msg.includes("troca_mesa") || msg.includes("mesa_destino_id")) {
+      return {
+        ok: false,
+        statusCode: 409,
+        error:
+          "Execute a migration 006_troca_mesa_cancelamento.sql no Supabase para habilitar solicitação de troca de mesa.",
+      };
+    }
+    return {
+      ok: false,
+      statusCode: 500,
+      error: "Não foi possível solicitar troca de mesa agora.",
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      chamadoId: chamado.id,
+      mesaDestinoNumero: mesaDestino.numero_identificador,
+    },
+  };
 }
 
 export async function solicitarFechamentoMesaCore(params: {

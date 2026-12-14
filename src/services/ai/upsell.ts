@@ -126,30 +126,51 @@ function buildUpsellPrompt(
   itensCarrinho: UpsellCartItem[],
   candidatos: UpsellCatalogProduct[]
 ): string {
-  const carrinhoResumo = itensCarrinho
-    .map((i) => `- ${i.quantidade}x ${i.nome} (R$ ${formatPricePtBr(i.preco)})`)
-    .join("\n");
+  const carrinhoResumo = itensCarrinho.map((i) => ({
+    produto_id: i.produtoId,
+    nome: i.nome,
+    quantidade: i.quantidade,
+    preco: Number(i.preco.toFixed(2)),
+  }));
 
-  const catalogoResumo = candidatos
-    .map(
-      (p) =>
-        `- id="${p.produtoId}" | nome="${p.nome}" | preco=R$${formatPricePtBr(
-          p.preco
-        )} | categoria="${p.categoriaNome ?? "Geral"}" | setor="${
-          p.destinoImpressao ?? "cozinha"
-        }" | tags=[${(p.tagsCombinacao ?? []).join(",")}]`
-    )
-    .join("\n");
+  const catalogoJson = candidatos.map((p) => ({
+    produto_id: p.produtoId,
+    nome: p.nome,
+    descricao: p.descricao ? p.descricao.slice(0, 120) : null,
+    preco: Number(p.preco.toFixed(2)),
+    categoria: p.categoriaNome ?? "Geral",
+    setor: p.destinoImpressao ?? "cozinha",
+    tags_combinacao: p.tagsCombinacao ?? [],
+  }));
 
   return [
-    "Carrinho atual do cliente:",
-    carrinhoResumo,
+    "Carrinho atual do cliente (JSON):",
+    JSON.stringify(carrinhoResumo),
     "",
-    "Produtos disponíveis para sugerir (escolha NO MÁXIMO 2 ids desta lista exata):",
-    catalogoResumo,
+    "Catálogo JSON oficial de produtos disponíveis para sugerir (escolha NO MÁXIMO 2 ids exatos desta lista):",
+    JSON.stringify(catalogoJson),
     "",
     'Responda APENAS JSON válido no formato: {"sugestoes":[{"produto_id":"...","mensagem_persuasiva":"...","motivo_curto":"..."}]}',
   ].join("\n");
+}
+
+function sanitizeGroundedMessage(
+  rawMessage: string,
+  catalogProduct: UpsellCatalogProduct
+): string {
+  const expectedPrice = formatPricePtBr(catalogProduct.preco);
+  const priceMatch = rawMessage.match(/R\$\s*([\d.,]+)/i);
+  if (priceMatch) {
+    const normalizedMentioned = priceMatch[1].replace(/\./g, "").replace(",", ".");
+    const parsedMentioned = Number(normalizedMentioned);
+    if (
+      !Number.isFinite(parsedMentioned) ||
+      Math.abs(parsedMentioned - catalogProduct.preco) > 0.05
+    ) {
+      return `Que tal adicionar ${catalogProduct.nome} por apenas + R$ ${expectedPrice}?`;
+    }
+  }
+  return rawMessage;
 }
 
 export async function generateContextualUpsell(
@@ -172,11 +193,14 @@ export async function generateContextualUpsell(
     .filter((p) => !cartProductIds.has(p.produtoId))
     .slice(0, 25);
 
-  if (availableCandidates.length === 0) {
+  if (
+    params.produtosDisponiveis.length < 2 ||
+    availableCandidates.length === 0
+  ) {
     return {
       enabled: true,
       source: "deterministic",
-      model: "local-rules-v1",
+      model: "grounding-empty",
       latencyMs: Date.now() - startedAt,
       suggestions: [],
     };
@@ -188,10 +212,10 @@ export async function generateContextualUpsell(
 
   const routerResult = await invokeStructuredMultiModel({
     systemInstruction:
-      "Você é o Chef Sommelier IA do ComandaX. Sugira até 2 acompanhamentos, bebidas ou sobremesas que harmonizem com o carrinho atual. Escreva mensagens curtas, apetitosas e persuasivas em português do Brasil incluindo o preço (ex: 'Que tal adicionar uma Batata Rústica por apenas + R$ 14,90?'). Nunca invente produto_id fora da lista.",
+      "Você é o Chef Sommelier IA do ComandaX. Sugira até 2 acompanhamentos, bebidas ou sobremesas que harmonizem com o carrinho atual. Você só pode recomendar produtos cujo `produto_id` e `nome` constem exatamente no catálogo JSON fornecido abaixo. É terminantemente proibido inventar produtos, combos ou preços inexistentes. Escreva mensagens curtas e apetitosas em português do Brasil usando exatamente o nome e o preço do catálogo JSON.",
     prompt: buildUpsellPrompt(params.itensCarrinho, availableCandidates),
     totalTimeoutMs: routerOverrides?.totalTimeoutMs ?? UPSELL_STRICT_TIMEOUT_MS,
-    temperature: 0.3,
+    temperature: 0.25,
     maxTokens: 260,
     geminiApiKey: routerOverrides?.geminiApiKey,
     groqApiKey: routerOverrides?.groqApiKey,
@@ -213,9 +237,12 @@ export async function generateContextualUpsell(
         validated.push({
           produtoId: catalogProduct.produtoId,
           nome: catalogProduct.nome,
-          preco: catalogProduct.preco,
+          preco: Number(catalogProduct.preco),
           imagemUrl: catalogProduct.imagemUrl ?? null,
-          mensagemPersuasiva: item.mensagem_persuasiva,
+          mensagemPersuasiva: sanitizeGroundedMessage(
+            item.mensagem_persuasiva,
+            catalogProduct
+          ),
           motivoCurto: item.motivo_curto,
         });
       }

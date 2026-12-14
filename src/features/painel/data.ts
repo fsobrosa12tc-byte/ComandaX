@@ -81,40 +81,88 @@ export async function loadSalaoBootstrap(): Promise<SalaoBootstrapData | null> {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const [mesasRes, sessoesRes, chamadosRes, cardapio] = await Promise.all([
-    supabase
-      .from("mesas")
-      .select(
-        "id, restaurante_id, numero_identificador, qr_code_token, status, sessao_atual_id, updated_at"
-      )
-      .eq("restaurante_id", staff.restauranteId)
-      .order("numero_identificador", { ascending: true }),
-    supabase
-      .from("sessoes_mesa")
-      .select(
-        "id, restaurante_id, mesa_id, aberta_em, status, modo_fechamento, qtd_pessoas_divisao, meio_pagamento_caixa, valor_total"
-      )
-      .eq("restaurante_id", staff.restauranteId)
-      .eq("status", "ativa"),
-    supabase
+  const [mesasRes, sessoesRes, chamadosWithDestinoRes, cardapio] =
+    await Promise.all([
+      supabase
+        .from("mesas")
+        .select(
+          "id, restaurante_id, numero_identificador, qr_code_token, status, sessao_atual_id, updated_at"
+        )
+        .eq("restaurante_id", staff.restauranteId)
+        .order("numero_identificador", { ascending: true }),
+      supabase
+        .from("sessoes_mesa")
+        .select(
+          "id, restaurante_id, mesa_id, aberta_em, status, modo_fechamento, qtd_pessoas_divisao, meio_pagamento_caixa, valor_total"
+        )
+        .eq("restaurante_id", staff.restauranteId)
+        .eq("status", "ativa"),
+      supabase
+        .from("chamados_garcom")
+        .select(
+          "id, restaurante_id, mesa_id, mesa_destino_id, sessao_mesa_id, tipo, status, created_at"
+        )
+        .eq("restaurante_id", staff.restauranteId)
+        .eq("status", "pendente")
+        .order("created_at", { ascending: true }),
+      loadCardapioRestaurante(supabase, staff.restauranteId),
+    ]);
+
+  let chamadosRows: Array<{
+    id: string;
+    restaurante_id: string;
+    mesa_id: string;
+    mesa_destino_id?: string | null;
+    sessao_mesa_id: string | null;
+    tipo: "abertura_mesa" | "atendimento" | "fechamento_conta" | "troca_mesa";
+    status: "pendente" | "atendido";
+    created_at: string;
+  }> = [];
+
+  if (chamadosWithDestinoRes.error) {
+    const fallbackChamados = await supabase
       .from("chamados_garcom")
       .select(
         "id, restaurante_id, mesa_id, sessao_mesa_id, tipo, status, created_at"
       )
       .eq("restaurante_id", staff.restauranteId)
       .eq("status", "pendente")
-      .order("created_at", { ascending: true }),
-    loadCardapioRestaurante(supabase, staff.restauranteId),
-  ]);
+      .order("created_at", { ascending: true });
+    chamadosRows = fallbackChamados.data ?? [];
+  } else {
+    chamadosRows = chamadosWithDestinoRes.data ?? [];
+  }
+
+  const sessoesAtivas = (sessoesRes.data ?? []).map((s) => ({
+    ...s,
+    valor_total: Number(s.valor_total),
+  }));
+
+  const sessaoIdsAtivas = sessoesAtivas.map((s) => s.id);
+  const sessaoIdsComConsumoSet = new Set<string>();
+  for (const s of sessoesAtivas) {
+    if (s.valor_total > 0) {
+      sessaoIdsComConsumoSet.add(s.id);
+    }
+  }
+  if (sessaoIdsAtivas.length > 0) {
+    const { data: pedidosAtivos } = await supabase
+      .from("pedidos")
+      .select("sessao_mesa_id")
+      .eq("restaurante_id", staff.restauranteId)
+      .in("sessao_mesa_id", sessaoIdsAtivas)
+      .neq("status", "cancelado");
+    for (const p of pedidosAtivos ?? []) {
+      sessaoIdsComConsumoSet.add(p.sessao_mesa_id);
+    }
+  }
 
   return {
     staff,
     mesas: mesasRes.data ?? [],
-    sessoesAtivas: (sessoesRes.data ?? []).map((s) => ({
-      ...s,
-      valor_total: Number(s.valor_total),
-    })),
-    chamadosPendentes: chamadosRes.data ?? [],
+    sessoesAtivas,
+    sessaoIdsComConsumo: Array.from(sessaoIdsComConsumoSet),
+    chamadosPendentes: chamadosRows,
     categorias: cardapio.categorias,
     produtos: cardapio.produtos.filter((p) => p.disponivel),
   };

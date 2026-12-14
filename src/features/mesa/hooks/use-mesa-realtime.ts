@@ -35,6 +35,13 @@ function parseAdicionaisClient(raw: Json): AdicionalSelecionado[] {
     }));
 }
 
+interface MigracaoMesaInfo {
+  novaMesaId: string;
+  novaMesaNumero: string;
+  novaMesaQrToken: string;
+  slug: string;
+}
+
 interface UseMesaRealtimeParams {
   restauranteId: string;
   initialMesa: MesaPublica;
@@ -44,6 +51,7 @@ interface UseMesaRealtimeParams {
   initialProdutos: ProdutoComAdicionais[];
   initialPedidos: PedidoComItens[];
   onSessaoEncerrada?: () => void;
+  onMesaMigrada?: (info: MigracaoMesaInfo) => void;
 }
 
 export function useMesaRealtime({
@@ -55,6 +63,7 @@ export function useMesaRealtime({
   initialProdutos,
   initialPedidos,
   onSessaoEncerrada,
+  onMesaMigrada,
 }: UseMesaRealtimeParams) {
   const [mesa, setMesa] = useState<MesaPublica>(initialMesa);
   const [sessaoAtiva, setSessaoAtiva] = useState<SessaoMesaPublica | null>(
@@ -73,7 +82,9 @@ export function useMesaRealtime({
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const onSessaoEncerradaRef = useRef(onSessaoEncerrada);
+  const onMesaMigradaRef = useRef(onMesaMigrada);
   const sessaoAtivaIdRef = useRef<string | null>(initialSessao?.id ?? null);
+  const redirectingMigrationRef = useRef<boolean>(false);
   const mesaStatusRef = useRef<MesaPublica["status"]>(initialMesa.status);
   const produtosNomeMapRef = useRef<Map<string, string>>(
     new Map(initialProdutos.map((p) => [p.id, p.nome]))
@@ -90,6 +101,10 @@ export function useMesaRealtime({
   useEffect(() => {
     onSessaoEncerradaRef.current = onSessaoEncerrada;
   }, [onSessaoEncerrada]);
+
+  useEffect(() => {
+    onMesaMigradaRef.current = onMesaMigrada;
+  }, [onMesaMigrada]);
 
   useEffect(() => {
     produtosNomeMapRef.current = new Map(produtos.map((p) => [p.id, p.nome]));
@@ -242,6 +257,9 @@ export function useMesaRealtime({
         mesaId: mesa.id,
         restauranteId,
       });
+      if (sessaoAtivaIdRef.current) {
+        params.set("sessaoId", sessaoAtivaIdRef.current);
+      }
       const response = await fetch(`/api/mesa/status?${params.toString()}`, {
         method: "GET",
         cache: "no-store",
@@ -254,9 +272,21 @@ export function useMesaRealtime({
         sessaoAtiva?: SessaoMesaPublica | null;
         aberturaSolicitada?: boolean;
         totalPagoParcialValor?: number;
+        migracaoMesa?: MigracaoMesaInfo | null;
       };
 
       if (!payload.ok || !payload.mesa) return;
+
+      if (payload.migracaoMesa) {
+        if (!redirectingMigrationRef.current) {
+          redirectingMigrationRef.current = true;
+          onMesaMigradaRef.current?.(payload.migracaoMesa);
+          router.replace(
+            `/${payload.migracaoMesa.slug}/mesa/${payload.migracaoMesa.novaMesaQrToken}`
+          );
+        }
+        return;
+      }
 
       const apiMesa = payload.mesa;
       if (typeof payload.totalPagoParcialValor === "number") {
@@ -379,6 +409,11 @@ export function useMesaRealtime({
             setAberturaSolicitada(true);
           }
           if (updated.status === "livre" || updated.sessao_atual_id === null) {
+            if (sessaoAtivaIdRef.current) {
+              // Verifica antes se a sessão migrou para outra mesa (troca autorizada)
+              void verificarStatusViaApi();
+              return;
+            }
             setMesa({ ...updated, status: "livre", sessao_atual_id: null });
             setAberturaSolicitada(false);
             setSessaoAtiva(null);
@@ -399,11 +434,20 @@ export function useMesaRealtime({
           event: "*",
           schema: "public",
           table: "sessoes_mesa",
-          filter: `mesa_id=eq.${mesa.id}`,
+          filter: `restaurante_id=eq.${restauranteId}`,
         },
         (payload) => {
           const row = payload.new as SessaoMesaPublica | undefined;
           if (!row) return;
+          if (
+            row.id === sessaoAtivaIdRef.current &&
+            row.mesa_id !== mesa.id &&
+            row.status === "ativa"
+          ) {
+            void verificarStatusViaApi();
+            return;
+          }
+          if (row.mesa_id !== mesa.id) return;
           if (row.status === "ativa") {
             setMesa((prev) => ({
               ...prev,
@@ -481,7 +525,15 @@ export function useMesaRealtime({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [mesa.id, restauranteId, router, supabase, syncPedidosSessao, syncSessaoById]);
+  }, [
+    mesa.id,
+    restauranteId,
+    router,
+    supabase,
+    syncPedidosSessao,
+    syncSessaoById,
+    verificarStatusViaApi,
+  ]);
 
   useEffect(() => {
     const waitingForUnlock =

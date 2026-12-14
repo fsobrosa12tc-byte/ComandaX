@@ -48,7 +48,9 @@ export type SessaoOperacional = Pick<
 export type ChamadoOperacional = Pick<
   Tables<"chamados_garcom">,
   "id" | "restaurante_id" | "mesa_id" | "sessao_mesa_id" | "tipo" | "status" | "created_at"
->;
+> & {
+  mesa_destino_id?: string | null;
+};
 
 export type ProdutoAssistido = Pick<
   Tables<"produtos">,
@@ -111,6 +113,7 @@ export interface SalaoBootstrapData {
   staff: StaffContext;
   mesas: MesaOperacional[];
   sessoesAtivas: SessaoOperacional[];
+  sessaoIdsComConsumo: string[];
   chamadosPendentes: ChamadoOperacional[];
   categorias: CategoriaPublica[];
   produtos: ProdutoComAdicionais[];

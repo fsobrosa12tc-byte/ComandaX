@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
+import { connection } from "next/server";
 import { obterStatusMesaCore } from "@/features/mesa/server-mesa";
 
 export async function GET(request: Request) {
+  await connection();
   const { searchParams } = new URL(request.url);
   const mesaId = searchParams.get("mesaId");
   const qrToken = searchParams.get("qrToken");
   const restauranteId = searchParams.get("restauranteId");
   const slug = searchParams.get("slug");
+  const sessaoIdAtual = searchParams.get("sessaoId");
 
   try {
-
     if (!mesaId && !qrToken) {
       return NextResponse.json(
         { ok: false, error: "Parâmetro mesaId obrigatório." },
@@ -22,6 +24,7 @@ export async function GET(request: Request) {
       qrToken,
       restauranteId,
       slug,
+      sessaoIdAtual,
     });
 
     if (!data) {
@@ -40,6 +43,7 @@ export async function GET(request: Request) {
         sessaoAtiva: data.sessaoAtiva,
         aberturaSolicitada: data.aberturaSolicitada,
         totalPagoParcialValor: data.totalPagoParcialValor,
+        migracaoMesa: data.migracaoMesa,
       },
       {
         status: 200,

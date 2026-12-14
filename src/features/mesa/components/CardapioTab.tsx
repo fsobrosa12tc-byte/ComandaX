@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Plus, Search, UtensilsCrossed, X } from "lucide-react";
+import { ArrowLeftRight, Plus, Search, UtensilsCrossed, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { formatCurrencyBRL, formatMesaLabel } from "../format";
 import type { CategoriaPublica, ProdutoComAdicionais } from "../types";
@@ -12,6 +12,7 @@ interface CardapioTabProps {
   mesaNumero: string;
   restauranteNome: string;
   onSelectProduto: (produto: ProdutoComAdicionais) => void;
+  onAbrirTrocaMesa: () => void;
 }
 
 export function CardapioTab({
@@ -20,6 +21,7 @@ export function CardapioTab({
   mesaNumero,
   restauranteNome,
   onSelectProduto,
+  onAbrirTrocaMesa,
 }: CardapioTabProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [activeCategoriaId, setActiveCategoriaId] = useState<string>("todas");
@@ -51,10 +53,21 @@ export function CardapioTab({
               Peça direto para a cozinha em 3 cliques
             </p>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            {formatMesaLabel(mesaNumero)}
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onAbrirTrocaMesa}
+              title="Trocar de Mesa"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-[#111827] px-2.5 py-1 text-[11px] font-medium text-cyan-300 transition-colors hover:border-cyan-500/50"
+            >
+              <ArrowLeftRight className="h-3 w-3" />
+              <span>Trocar</span>
+            </button>
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              {formatMesaLabel(mesaNumero)}
+            </span>
+          </div>
         </div>
 
         <div className="relative mt-3">

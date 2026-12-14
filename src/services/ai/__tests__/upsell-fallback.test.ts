@@ -245,3 +245,62 @@ test("generateExecutiveInsights gera exatamente 3 cápsulas válidas no fallback
   assert.equal(result.source, "deterministic");
   assert.equal(result.capsulas.length, 3);
 });
+
+test("retorna [] quando restaurante tem menos de 2 produtos disponíveis ou nenhum fora do carrinho", async () => {
+  const onlyOne = await generateContextualUpsell({
+    itensCarrinho: SAMPLE_CART,
+    produtosDisponiveis: [SAMPLE_CATALOG[0]!],
+  });
+  assert.equal(onlyOne.suggestions.length, 0);
+
+  const onlySameAsCart = await generateContextualUpsell({
+    itensCarrinho: SAMPLE_CART,
+    produtosDisponiveis: [SAMPLE_CATALOG[0]!],
+  });
+  assert.equal(onlySameAsCart.suggestions.length, 0);
+});
+
+test("sobrescreve preço e nome alucinados com os dados oficiais do catálogo", async () => {
+  const wrongPriceFetch: typeof fetch = async () => {
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    sugestoes: [
+                      {
+                        produto_id: "prod-chopp-1",
+                        mensagem_persuasiva:
+                          "Leve Chopp Inventado por apenas + R$ 1,99!",
+                        motivo_curto: "Combina muito",
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const result = await generateContextualUpsell(
+    { itensCarrinho: SAMPLE_CART, produtosDisponiveis: SAMPLE_CATALOG },
+    {
+      geminiApiKey: "fake-gemini",
+      groqApiKey: "fake-groq",
+      totalTimeoutMs: 1400,
+      fetchFn: wrongPriceFetch,
+    }
+  );
+
+  assert.equal(result.suggestions.length, 1);
+  assert.equal(result.suggestions[0]?.nome, "Chopp Pilsen 500ml");
+  assert.equal(result.suggestions[0]?.preco, 12.0);
+  assert.ok(result.suggestions[0]?.mensagemPersuasiva.includes("12,00"));
+});

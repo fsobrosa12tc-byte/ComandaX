@@ -29,6 +29,8 @@ interface MesaConsumoModalProps {
   onLancarPedido: (mesaId: string) => void;
   onSolicitarFechamento: (mesaId: string, sessaoMesaId: string) => void;
   onFecharMesa: (mesaId: string, sessaoMesaId: string) => void;
+  canCancelarSemConsumo?: boolean;
+  onCancelarMesaVazia?: (mesaId: string, sessaoMesaId: string) => void;
 }
 
 const PEDIDO_STATUS_BADGE: Record<
@@ -76,9 +78,17 @@ export function MesaConsumoModal({
   onLancarPedido,
   onSolicitarFechamento,
   onFecharMesa,
+  canCancelarSemConsumo = false,
+  onCancelarMesaVazia,
 }: MesaConsumoModalProps) {
   const [confirmandoFechamento, setConfirmandoFechamento] = useState(false);
+  const [confirmandoCancelamento, setConfirmandoCancelamento] = useState(false);
   const [duracao, setDuracao] = useState("0 min");
+
+  const semConsumo = detalhe
+    ? detalhe.pedidos.filter((p) => p.status !== "cancelado").length === 0 &&
+      detalhe.totalParcial <= 0
+    : false;
 
   useEffect(() => {
     if (!detalhe?.sessao.aberta_em) return;
@@ -311,6 +321,46 @@ export function MesaConsumoModal({
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
+
+            {canCancelarSemConsumo && semConsumo && onCancelarMesaVazia ? (
+              confirmandoCancelamento ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3">
+                  <p className="text-xs font-medium text-rose-200">
+                    Cancelar abertura de {formatMesaLabel(mesaNumero)} sem consumo e retornar para Livre?
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => setConfirmandoCancelamento(false)}
+                      className="rounded-lg border border-slate-700 bg-[#090E1A] px-3 py-1.5 text-xs font-semibold text-slate-300"
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() =>
+                        onCancelarMesaVazia(detalhe.mesa.id, detalhe.sessao.id)
+                      }
+                      className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
+                    >
+                      {isSubmitting ? "Cancelando..." : "Confirmar Cancelamento"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setConfirmandoCancelamento(true)}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-950/25 px-4 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-950/50 disabled:opacity-50"
+                >
+                  <X className="h-4 w-4" />
+                  <span>Cancelar Abertura (Sem Consumo)</span>
+                </button>
+              )
+            ) : null}
 
             {confirmandoFechamento ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3">
