@@ -1,5 +1,7 @@
 import "server-only";
 
+import { getAuthenticatedStaffContext } from "@/features/painel/data";
+import { resolveEquipeUsuarioIdForRestaurante } from "@/features/painel/server-fechar-mesa";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { Json, ModoFechamentoConta, SetorImpressao } from "@/types/database.types";
 import { sanitizeFirstName } from "./format";
@@ -330,6 +332,7 @@ export interface CriarPedidoMesaInput extends MesaLookupParams {
   clienteNomeOpcional?: string | null;
   observacoes?: string | null;
   origemIaUpsell?: boolean;
+  modoGarcom?: boolean;
   itens: CriarPedidoItemInput[];
 }
 
@@ -377,6 +380,36 @@ export async function criarPedidoMesaCore(
   }
 
   const admin = createAdminSupabaseClient();
+
+  let lancadoPorGarcomId: string | null = null;
+  if (input.modoGarcom) {
+    const staff = await getAuthenticatedStaffContext();
+    if (!staff) {
+      return {
+        ok: false,
+        statusCode: 401,
+        error: "Sessão de staff não autenticada para lançamento assistido.",
+      };
+    }
+    if (!staff.isMaster && staff.restauranteId !== mesa.restaurante_id) {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: "Acesso negado para lançar pedido neste restaurante.",
+      };
+    }
+    lancadoPorGarcomId =
+      mesa.restaurante_id === staff.restauranteId
+        ? (staff.equipeUsuarioId ??
+          (await resolveEquipeUsuarioIdForRestaurante(
+            staff.userId,
+            mesa.restaurante_id
+          )))
+        : await resolveEquipeUsuarioIdForRestaurante(
+            staff.userId,
+            mesa.restaurante_id
+          );
+  }
 
   const produtoIds = [...new Set(input.itens.map((i) => i.produtoId))];
   const { data: produtosRows, error: prodError } = await admin
@@ -505,6 +538,7 @@ export async function criarPedidoMesaCore(
   }
 
   const clienteNome = sanitizeFirstName(input.clienteNomeOpcional);
+  const observacaoGeral = input.observacoes?.trim().slice(0, 250) || null;
 
   const { data: pedido, error: pedidoError } = await admin
     .from("pedidos")
@@ -512,10 +546,11 @@ export async function criarPedidoMesaCore(
       restaurante_id: mesa.restaurante_id,
       sessao_mesa_id: sessaoAtiva.id,
       mesa_id: mesa.id,
+      lancado_por_garcom_id: lancadoPorGarcomId,
       cliente_nome_opcional: clienteNome,
       status: "recebido",
       valor_total: Number(totalPedido.toFixed(2)),
-      observacao_geral: input.observacoes?.trim().slice(0, 250) || null,
+      observacao_geral: observacaoGeral,
     })
     .select("id, created_at")
     .single();
@@ -565,6 +600,7 @@ export async function criarPedidoMesaCore(
         horario: pedido.created_at,
         clienteNome,
         setor,
+        observacaoGeral,
         itens: itensSetor,
       } as unknown as Json,
     }));

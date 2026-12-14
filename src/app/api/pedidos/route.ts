@@ -13,6 +13,7 @@ interface CriarPedidoBody {
   clienteNomeOpcional?: string | null;
   observacoes?: string | null;
   origemIaUpsell?: boolean;
+  modoGarcom?: boolean;
   itens?: CriarPedidoItemInput[];
 }
 
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
       clienteNomeOpcional: body.clienteNomeOpcional,
       observacoes: body.observacoes,
       origemIaUpsell: body.origemIaUpsell,
+      modoGarcom: body.modoGarcom,
       itens: body.itens,
     });
 

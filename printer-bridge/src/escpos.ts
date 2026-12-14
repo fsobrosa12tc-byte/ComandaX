@@ -12,6 +12,7 @@ export interface EscPosTicketPayload {
   horario?: string;
   clienteNome?: string | null;
   setor?: "cozinha" | "bar" | "copa";
+  observacaoGeral?: string | null;
   itens: EscPosTicketItem[];
 }
 
@@ -104,6 +105,17 @@ export function formatEscPosTicket(
   }
 
   chunks.push(CMD.ALIGN_LEFT);
+  if (payload.observacaoGeral?.trim()) {
+    chunks.push(CMD.BOLD_ON);
+    for (const wrapped of wrapText(
+      `OBS GERAL: ${payload.observacaoGeral.trim()}`,
+      cols
+    )) {
+      chunks.push(line(wrapped));
+    }
+    chunks.push(CMD.BOLD_OFF);
+  }
+
   chunks.push(line(divider));
 
   for (const item of payload.itens) {
@@ -135,6 +147,17 @@ export function formatEscPosTicket(
     }
 
     chunks.push(line(""));
+  }
+
+  if (payload.observacaoGeral?.trim()) {
+    chunks.push(CMD.BOLD_ON);
+    for (const wrapped of wrapText(
+      `OBS GERAL: ${payload.observacaoGeral.trim()}`,
+      cols
+    )) {
+      chunks.push(line(wrapped));
+    }
+    chunks.push(CMD.BOLD_OFF);
   }
 
   chunks.push(line(divider));

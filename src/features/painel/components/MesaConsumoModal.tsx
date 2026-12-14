@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Clock,
   DoorOpen,
+  Plus,
   Receipt,
   User,
   UtensilsCrossed,
@@ -21,6 +22,7 @@ interface MesaConsumoModalProps {
   errorMessage: string | null;
   isSubmitting: boolean;
   onClose: () => void;
+  onLancarPedido: (mesaId: string) => void;
   onSolicitarFechamento: (mesaId: string, sessaoMesaId: string) => void;
   onFecharMesa: (mesaId: string, sessaoMesaId: string) => void;
 }
@@ -67,6 +69,7 @@ export function MesaConsumoModal({
   errorMessage,
   isSubmitting,
   onClose,
+  onLancarPedido,
   onSolicitarFechamento,
   onFecharMesa,
 }: MesaConsumoModalProps) {
@@ -231,7 +234,7 @@ export function MesaConsumoModal({
                             </p>
                           ) : null}
                           {item.observacao ? (
-                            <p className="mt-0.5 italic text-amber-300">
+                            <p className="mt-1 inline-block rounded-md border border-amber-800/50 bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-300">
                               Obs: {item.observacao}
                             </p>
                           ) : null}
@@ -242,6 +245,12 @@ export function MesaConsumoModal({
                       </li>
                     ))}
                   </ul>
+
+                  {pedido.observacao_geral ? (
+                    <div className="mt-3 rounded-lg border border-amber-800/50 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-300">
+                      Obs geral: {pedido.observacao_geral}
+                    </div>
+                  ) : null}
                 </article>
               );
             })
@@ -259,6 +268,16 @@ export function MesaConsumoModal({
                 {formatCurrencyBRL(detalhe.totalParcial)}
               </span>
             </div>
+
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => onLancarPedido(detalhe.mesa.id)}
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-400 disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" />
+              <span>+ Fazer Pedido para esta Mesa</span>
+            </button>
 
             <div className="grid gap-2.5 sm:grid-cols-2">
               <button

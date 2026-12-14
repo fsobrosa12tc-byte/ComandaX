@@ -5,24 +5,21 @@ import {
   CheckCircle2,
   DoorOpen,
   ExternalLink,
-  Minus,
   Plus,
-  Send,
   UtensilsCrossed,
+  Volume1,
   Volume2,
   VolumeX,
-  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
+import { formatMesaLabel } from "@/features/mesa/format";
 import { getPublicAppOrigin } from "@/lib/app-url";
 import { createClient } from "@/lib/supabase/client";
 import {
   atenderChamadoAction,
   carregarConsumoMesaAction,
-  lancarPedidoAssistidoAction,
   liberarMesaAction,
   solicitarFechamentoPeloGarcomAction,
 } from "../actions";
@@ -35,6 +32,7 @@ import type {
   StatusMesa,
 } from "../types";
 import { MesaConsumoModal } from "./MesaConsumoModal";
+import { PedidoAssistidoModal } from "./PedidoAssistidoModal";
 
 const MESA_STATUS_STYLE: Record<
   StatusMesa,
@@ -82,18 +80,21 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
     useState<ConsumoMesaDetalhe | null>(null);
   const [consumoLoading, setConsumoLoading] = useState(false);
   const [consumoError, setConsumoError] = useState<string | null>(null);
-  const [itensAssistidos, setItensAssistidos] = useState<
-    Record<string, number>
-  >({});
-  const [clienteNomeAssistido, setClienteNomeAssistido] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
-  const { playAlert } = useAlertSound();
+  const { playAlert, volume, setVolume } = useAlertSound();
   const restauranteId = initialData.staff.restauranteId;
+  const volumePercent = Math.round(volume * 100);
+  const VolumeIcon =
+    !soundEnabled || volumePercent === 0
+      ? VolumeX
+      : volumePercent < 50
+        ? Volume1
+        : Volume2;
 
   const mesaMap = useMemo(
     () => new Map(mesas.map((m) => [m.id, m])),
@@ -214,38 +215,6 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
     });
   };
 
-  const handleEnviarPedidoAssistido = () => {
-    if (!mesaAssistida?.sessao_atual_id) return;
-    const itens = Object.entries(itensAssistidos)
-      .filter(([, qty]) => qty > 0)
-      .map(([produtoId, quantidade]) => ({ produtoId, quantidade }));
-
-    if (itens.length === 0) {
-      setErrorMessage("Selecione ao menos 1 item para o pedido assistido.");
-      return;
-    }
-
-    setErrorMessage(null);
-    startTransition(async () => {
-      const result = await lancarPedidoAssistidoAction({
-        mesaId: mesaAssistida.id,
-        sessaoMesaId: mesaAssistida.sessao_atual_id!,
-        clienteNomeOpcional: clienteNomeAssistido || undefined,
-        itens,
-      });
-
-      if (!result.ok) {
-        setErrorMessage(result.error ?? "Erro ao lançar pedido assistido.");
-        return;
-      }
-
-      setItensAssistidos({});
-      setClienteNomeAssistido("");
-      setMesaAssistida(null);
-      showFeedback("Pedido assistido enviado à cozinha e fila de impressão!");
-    });
-  };
-
   const handleAbrirConsumoMesa = (mesa: MesaOperacional) => {
     setMesaConsumoAlvo(mesa);
     setConsumoDetalhe(null);
@@ -356,27 +325,62 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
           </h1>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !soundEnabled;
-              setSoundEnabled(next);
-              if (next) playAlert("chamado");
-            }}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
-              soundEnabled
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                : "border-slate-800 bg-[#111827] text-slate-400"
-            }`}
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-4 w-4" />
-            ) : (
-              <VolumeX className="h-4 w-4" />
-            )}
-            <span>{soundEnabled ? "Alerta Sonoro Ativo" : "Som Silenciado"}</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[#111827] px-3 py-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playAlert("chamado");
+              }}
+              className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                soundEnabled && volumePercent > 0
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : "bg-slate-800/80 text-slate-400"
+              }`}
+            >
+              <VolumeIcon className="h-4 w-4" />
+              <span>
+                {soundEnabled && volumePercent > 0
+                  ? "Alerta Sonoro Ativo"
+                  : "Som Silenciado"}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-2 pl-1">
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={volumePercent}
+                aria-label="Volume do alerta sonoro"
+                onChange={(e) => {
+                  const pct = Number(e.target.value);
+                  setVolume(pct / 100);
+                  if (pct > 0 && !soundEnabled) {
+                    setSoundEnabled(true);
+                  }
+                }}
+                className="h-1.5 w-24 cursor-pointer accent-emerald-500"
+              />
+              <span className="w-9 text-right text-[11px] font-semibold tabular-nums text-slate-300">
+                {volumePercent}%
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!soundEnabled) setSoundEnabled(true);
+                playAlert("chamado", volume === 0 ? 1 : volume);
+              }}
+              className="rounded-lg border border-slate-700 bg-[#090E1A] px-2.5 py-1 text-[11px] font-semibold text-cyan-300 transition-colors hover:border-cyan-500/60"
+            >
+              Testar
+            </button>
+          </div>
 
           <Link
             href="/painel/caixa"
@@ -449,15 +453,28 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                       <span>Liberar Mesa Agora</span>
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => handleAtenderChamado(chamado.id)}
-                      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-cyan-500 px-4 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-400 disabled:opacity-60"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>Atendido</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {mesa ? (
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => setMesaAssistida(mesa)}
+                          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
+                        >
+                          <Plus className="h-4 w-4" />
+                          <span>Lançar Pedido</span>
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => handleAtenderChamado(chamado.id)}
+                        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-cyan-500 px-3.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-400 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        <span>Atendido</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               );
@@ -603,116 +620,35 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
             setConsumoDetalhe(null);
             setConsumoError(null);
           }}
+          onLancarPedido={(mesaId) => {
+            const target = mesaMap.get(mesaId);
+            setMesaConsumoAlvo(null);
+            setConsumoDetalhe(null);
+            setConsumoError(null);
+            if (target) {
+              setMesaAssistida(target);
+            }
+          }}
           onSolicitarFechamento={handleSolicitarFechamentoModal}
           onFecharMesa={handleFecharMesaModal}
         />
       ) : null}
 
-      {/* Modal de Pedido Assistido */}
+      {/* Modal Completo de Pedido Assistido pelo Garçom */}
       {mesaAssistida ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Pedido assistido Mesa ${mesaAssistida.numero_identificador}`}
-        >
-          <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-slate-800 bg-[#090E1A]">
-            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-              <div>
-                <h3 className="text-base font-semibold text-white">
-                  Pedido Assistido • {formatMesaLabel(mesaAssistida.numero_identificador)}
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Lançamento rápido pelo garçom direto para cozinha/bar
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMesaAssistida(null)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-800 bg-[#111827] text-slate-300"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-              <input
-                type="text"
-                maxLength={60}
-                value={clienteNomeAssistido}
-                onChange={(e) => setClienteNomeAssistido(e.target.value)}
-                placeholder="Primeiro nome do cliente (opcional)"
-                className="h-11 w-full rounded-xl border border-slate-800 bg-[#111827] px-3.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-              />
-
-              <div className="space-y-2">
-                {initialData.produtos.map((produto) => {
-                  const qty = itensAssistidos[produto.id] ?? 0;
-                  return (
-                    <div
-                      key={produto.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#111827] px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-white">
-                          {produto.nome}
-                        </p>
-                        <p className="text-xs text-emerald-400">
-                          {formatCurrencyBRL(produto.preco)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setItensAssistidos((prev) => ({
-                              ...prev,
-                              [produto.id]: Math.max(0, (prev[produto.id] ?? 0) - 1),
-                            }))
-                          }
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-[#090E1A] text-slate-300"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="w-6 text-center text-sm font-semibold text-white">
-                          {qty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setItensAssistidos((prev) => ({
-                              ...prev,
-                              [produto.id]: (prev[produto.id] ?? 0) + 1,
-                            }))
-                          }
-                          className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-400"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <footer className="border-t border-slate-800 px-5 py-4">
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={handleEnviarPedidoAssistido}
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
-              >
-                <Send className="h-4 w-4" />
-                <span>
-                  {isPending
-                    ? "Enviando pedido..."
-                    : "Confirmar e Enviar para Cozinha"}
-                </span>
-              </button>
-            </footer>
-          </div>
-        </div>
+        <PedidoAssistidoModal
+          mesa={mesaAssistida}
+          categorias={initialData.categorias}
+          produtos={initialData.produtos}
+          onClose={() => setMesaAssistida(null)}
+          onSuccess={() => {
+            setMesaAssistida(null);
+            showFeedback(
+              "Pedido assistido enviado para a cozinha e fila de impressão!"
+            );
+            router.refresh();
+          }}
+        />
       ) : null}
     </main>
   );

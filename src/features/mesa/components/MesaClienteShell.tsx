@@ -6,6 +6,7 @@ import {
   Receipt,
   Send,
   ShoppingBag,
+  Trash2,
   UtensilsCrossed,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
@@ -438,6 +439,52 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
               categorias={initialData.categorias}
               onAddOneClick={handleAdicionarUpsellOneClick}
             />
+            <div className="max-h-36 space-y-1.5 overflow-y-auto border-b border-slate-800/80 px-4 py-2">
+              {carrinho.map((item) => (
+                <div
+                  key={item.localId}
+                  className="flex items-start justify-between gap-2 rounded-lg border border-slate-800/90 bg-[#111827] px-2.5 py-1.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-white">
+                      <span className="text-emerald-400">
+                        {item.quantidade}x
+                      </span>{" "}
+                      {item.produtoNome}
+                    </p>
+                    {item.adicionais.length > 0 ? (
+                      <p className="truncate text-[11px] text-slate-400">
+                        + {item.adicionais.map((a) => a.nome).join(", ")}
+                      </p>
+                    ) : null}
+                    {item.observacaoItem ? (
+                      <p className="mt-1 inline-block rounded-md border border-amber-800/50 bg-amber-950/40 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                        Obs: {item.observacaoItem}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-semibold text-slate-200">
+                      {formatCurrencyBRL(
+                        item.precoUnitarioComAdicionais * item.quantidade
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remover ${item.produtoNome} do carrinho`}
+                      onClick={() =>
+                        setCarrinho((prev) =>
+                          prev.filter((c) => c.localId !== item.localId)
+                        )
+                      }
+                      className="rounded-md p-1 text-slate-400 hover:bg-rose-950/40 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
             <div className="border-b border-slate-800/80 px-4 py-2.5">
               <button
                 type="button"

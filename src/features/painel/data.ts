@@ -1,3 +1,4 @@
+import { loadCardapioRestaurante } from "@/features/mesa/data";
 import { isMasterAccount } from "@/lib/auth/master";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -77,7 +78,7 @@ export async function loadSalaoBootstrap(): Promise<SalaoBootstrapData | null> {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const [mesasRes, sessoesRes, chamadosRes, produtosRes] = await Promise.all([
+  const [mesasRes, sessoesRes, chamadosRes, cardapio] = await Promise.all([
     supabase
       .from("mesas")
       .select(
@@ -100,12 +101,7 @@ export async function loadSalaoBootstrap(): Promise<SalaoBootstrapData | null> {
       .eq("restaurante_id", staff.restauranteId)
       .eq("status", "pendente")
       .order("created_at", { ascending: true }),
-    supabase
-      .from("produtos")
-      .select("id, nome, preco, disponivel, setor_impressao")
-      .eq("restaurante_id", staff.restauranteId)
-      .eq("disponivel", true)
-      .order("nome", { ascending: true }),
+    loadCardapioRestaurante(supabase, staff.restauranteId),
   ]);
 
   return {
@@ -116,10 +112,8 @@ export async function loadSalaoBootstrap(): Promise<SalaoBootstrapData | null> {
       valor_total: Number(s.valor_total),
     })),
     chamadosPendentes: chamadosRes.data ?? [],
-    produtos: (produtosRes.data ?? []).map((p) => ({
-      ...p,
-      preco: Number(p.preco),
-    })),
+    categorias: cardapio.categorias,
+    produtos: cardapio.produtos.filter((p) => p.disponivel),
   };
 }
 

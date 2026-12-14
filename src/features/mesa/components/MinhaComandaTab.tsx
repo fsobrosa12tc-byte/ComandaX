@@ -163,7 +163,7 @@ export function MinhaComandaTab({
                           </p>
                         ) : null}
                         {item.observacao ? (
-                          <p className="mt-0.5 text-xs italic text-amber-300/90">
+                          <p className="mt-1 inline-block rounded-md border border-amber-800/50 bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-300">
                             Obs: {item.observacao}
                           </p>
                         ) : null}
@@ -174,6 +174,12 @@ export function MinhaComandaTab({
                     </li>
                   ))}
                 </ul>
+
+                {pedido.observacao_geral ? (
+                  <div className="mt-3 rounded-lg border border-amber-800/50 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-300">
+                    Obs geral: {pedido.observacao_geral}
+                  </div>
+                ) : null}
 
                 <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs text-slate-400">
                   <span>

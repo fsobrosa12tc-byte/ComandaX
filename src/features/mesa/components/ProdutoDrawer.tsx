@@ -10,6 +10,15 @@ import type {
   ProdutoComAdicionais,
 } from "../types";
 
+const QUICK_OBS_SUGGESTIONS = [
+  "Sem cebola",
+  "Sem picles",
+  "Sem tomate",
+  "Sem molho",
+  "Bem passado",
+  "Tirar ingrediente",
+];
+
 interface ProdutoDrawerProps {
   produto: ProdutoComAdicionais;
   clienteNome: string;
@@ -239,16 +248,47 @@ export function ProdutoDrawer({
                 htmlFor="observacao-item"
                 className="block text-xs font-medium text-slate-300"
               >
-                Observações (opcional)
+                Observações para a cozinha (opcional)
               </label>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {QUICK_OBS_SUGGESTIONS.map((chip) => {
+                  const ativo = observacao
+                    .toLowerCase()
+                    .includes(chip.toLowerCase());
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() =>
+                        setObservacao((prev) => {
+                          const trimmed = prev.trim();
+                          if (
+                            trimmed.toLowerCase().includes(chip.toLowerCase())
+                          ) {
+                            return prev;
+                          }
+                          return trimmed ? `${trimmed}, ${chip}` : chip;
+                        })
+                      }
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        ativo
+                          ? "border-amber-600/70 bg-amber-950/60 text-amber-300"
+                          : "border-slate-700 bg-[#111827] text-slate-300 hover:border-amber-500/40"
+                      }`}
+                    >
+                      + {chip}
+                    </button>
+                  );
+                })}
+              </div>
               <textarea
                 id="observacao-item"
                 rows={2}
                 maxLength={200}
                 value={observacao}
                 onChange={(e) => setObservacao(e.target.value)}
-                placeholder='Ex: "Sem cebola", "Ponto da carne ao ponto"'
-                className="mt-1.5 w-full rounded-xl border border-slate-800 bg-[#111827] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                placeholder='Ex: "Sem cebola", "Sem picles", "Tirar ingrediente"'
+                className="mt-2 w-full rounded-xl border border-slate-800 bg-[#111827] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
               />
             </div>
 

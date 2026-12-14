@@ -1,4 +1,8 @@
 import type {
+  CategoriaPublica,
+  ProdutoComAdicionais,
+} from "@/features/mesa/types";
+import type {
   MeioPagamentoCaixa,
   ModoFechamentoConta,
   RoleEquipe,
@@ -89,7 +93,8 @@ export interface SalaoBootstrapData {
   mesas: MesaOperacional[];
   sessoesAtivas: SessaoOperacional[];
   chamadosPendentes: ChamadoOperacional[];
-  produtos: ProdutoAssistido[];
+  categorias: CategoriaPublica[];
+  produtos: ProdutoComAdicionais[];
 }
 
 export interface CaixaBootstrapData {
