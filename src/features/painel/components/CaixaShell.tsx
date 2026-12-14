@@ -13,7 +13,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { formatCurrencyBRL } from "@/features/mesa/format";
+import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
 import { createClient } from "@/lib/supabase/client";
 import { darBaixaCaixaAction } from "../actions";
 import { useAlertSound } from "../hooks/use-alert-sound";
@@ -357,7 +357,7 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
                         {MODO_LABEL[modo]}
                       </span>
                       <h2 className="mt-2 text-lg font-bold text-white">
-                        Mesa {mesa?.numero_identificador ?? "—"}
+                        {mesa ? formatMesaLabel(mesa.numero_identificador) : "Mesa —"}
                       </h2>
                     </div>
                     <div className="text-right">

@@ -9,7 +9,7 @@ import {
   User,
   XCircle,
 } from "lucide-react";
-import { formatCurrencyBRL } from "../format";
+import { formatCurrencyBRL, formatMesaLabel } from "../format";
 import type { PedidoComItens, StatusPedido } from "../types";
 
 interface MinhaComandaTabProps {
@@ -64,7 +64,7 @@ export function MinhaComandaTab({
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs font-medium text-cyan-400">
-              Mesa {mesaNumero} • Sincronizada em tempo real
+              {formatMesaLabel(mesaNumero)} • Sincronizada em tempo real
             </p>
             <h2 className="mt-0.5 text-lg font-semibold text-white">
               Minha Comanda

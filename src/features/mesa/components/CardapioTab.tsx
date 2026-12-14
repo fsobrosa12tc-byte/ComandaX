@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { Plus, Search, UtensilsCrossed, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { formatCurrencyBRL } from "../format";
+import { formatCurrencyBRL, formatMesaLabel } from "../format";
 import type { CategoriaPublica, ProdutoComAdicionais } from "../types";
 
 interface CardapioTabProps {
@@ -53,7 +53,7 @@ export function CardapioTab({
           </div>
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-400">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            Mesa {mesaNumero}
+            {formatMesaLabel(mesaNumero)}
           </span>
         </div>
 

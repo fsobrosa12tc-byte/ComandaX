@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { formatCurrencyBRL } from "@/features/mesa/format";
+import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
 import { getPublicAppOrigin } from "@/lib/app-url";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -376,7 +376,7 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                 >
                   <div>
                     <p className="text-sm font-semibold text-white">
-                      Mesa {mesa?.numero_identificador ?? "—"} •{" "}
+                      {mesa ? formatMesaLabel(mesa.numero_identificador) : "Mesa —"} •{" "}
                       {isAbertura ? "Solicitou Abertura" : "Chamou Garçom"}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-300">
@@ -571,7 +571,7 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
               <div>
                 <h3 className="text-base font-semibold text-white">
-                  Pedido Assistido • Mesa {mesaAssistida.numero_identificador}
+                  Pedido Assistido • {formatMesaLabel(mesaAssistida.numero_identificador)}
                 </h3>
                 <p className="text-xs text-slate-400">
                   Lançamento rápido pelo garçom direto para cozinha/bar

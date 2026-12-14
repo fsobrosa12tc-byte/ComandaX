@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatCurrencyBRL } from "@/features/mesa/format";
+import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
 import type { ConsumoMesaDetalhe, StatusPedido } from "../types";
 
 interface MesaConsumoModalProps {
@@ -85,7 +85,7 @@ export function MesaConsumoModal({
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`Consumo da Mesa ${mesaNumero}`}
+      aria-label={`Consumo da ${formatMesaLabel(mesaNumero)}`}
     >
       <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-t-3xl border border-slate-800 bg-[#090E1A] shadow-2xl sm:rounded-2xl">
         {/* Cabeçalho */}
@@ -93,7 +93,7 @@ export function MesaConsumoModal({
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h3 className="text-xl font-bold text-white">
-                Mesa {mesaNumero}
+                {formatMesaLabel(mesaNumero)}
               </h3>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${

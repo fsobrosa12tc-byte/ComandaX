@@ -12,7 +12,6 @@ import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
 import {
   chamarGarcomAction,
   enviarPedidoMesaAction,
-  solicitarAberturaMesaAction,
   solicitarFechamentoMesaAction,
 } from "../actions";
 import { formatCurrencyBRL } from "../format";
@@ -78,6 +77,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     pedidos,
     syncPedidosSessao,
     broadcastFechamentoCaixa,
+    verificarStatusViaApi,
   } = useMesaRealtime({
     restauranteId: initialData.restaurante.id,
     initialMesa: initialData.mesa,
@@ -166,17 +166,49 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
   const handleSolicitarAbertura = () => {
     setErrorMessage(null);
     startTransition(async () => {
-      const result = await solicitarAberturaMesaAction({
-        restauranteId: initialData.restaurante.id,
-        mesaId: mesa.id,
-      });
+      try {
+        const response = await fetch("/api/mesa/solicitar-abertura", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            mesaId: mesa.id,
+            qrToken: mesa.qr_code_token,
+            restauranteId: initialData.restaurante.id,
+            slug: initialData.restaurante.slug,
+          }),
+        });
 
-      if (!result.ok) {
-        setErrorMessage(result.error ?? "Erro ao solicitar abertura.");
-        return;
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          error?: string;
+          data?: {
+            mesaStatus?: string;
+            sessaoAtualId?: string | null;
+          };
+        };
+
+        if (!response.ok || !payload.ok) {
+          setErrorMessage(
+            payload.error ?? "Não foi possível solicitar abertura agora."
+          );
+          return;
+        }
+
+        if (
+          payload.data?.mesaStatus === "ocupada" &&
+          payload.data?.sessaoAtualId
+        ) {
+          await verificarStatusViaApi();
+          return;
+        }
+
+        setAberturaSolicitada(true);
+      } catch {
+        setErrorMessage(
+          "Falha de conexão ao avisar o garçom. Verifique sua internet."
+        );
       }
-
-      setAberturaSolicitada(true);
     });
   };
 

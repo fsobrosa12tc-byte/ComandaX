@@ -4,77 +4,31 @@ import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Json, ModoFechamentoConta } from "@/types/database.types";
 import { sanitizeFirstName } from "./format";
+import { solicitarAberturaMesaCore } from "./server-mesa";
 import type { ActionResult, AdicionalSelecionado } from "./types";
 
 interface SolicitarAberturaInput {
   restauranteId: string;
   mesaId: string;
+  qrToken?: string;
+  slug?: string;
 }
 
 export async function solicitarAberturaMesaAction(
   input: SolicitarAberturaInput
-): Promise<ActionResult<{ chamadoId: string }>> {
-  const supabase = await createServerSupabaseClient();
+): Promise<ActionResult<{ chamadoId: string | null }>> {
+  const result = await solicitarAberturaMesaCore({
+    mesaId: input.mesaId,
+    qrToken: input.qrToken,
+    restauranteId: input.restauranteId,
+    slug: input.slug,
+  });
 
-  const { data: mesa, error: mesaError } = await supabase
-    .from("mesas")
-    .select("id, restaurante_id, status")
-    .eq("id", input.mesaId)
-    .eq("restaurante_id", input.restauranteId)
-    .maybeSingle();
-
-  if (mesaError || !mesa) {
-    return { ok: false, error: "Mesa não encontrada para este restaurante." };
+  if (!result.ok) {
+    return { ok: false, error: result.error };
   }
 
-  if (mesa.status === "ocupada") {
-    return { ok: false, error: "Esta mesa já foi liberada." };
-  }
-
-  const { data: existente } = await supabase
-    .from("chamados_garcom")
-    .select("id")
-    .eq("restaurante_id", input.restauranteId)
-    .eq("mesa_id", input.mesaId)
-    .eq("tipo", "abertura_mesa")
-    .eq("status", "pendente")
-    .limit(1)
-    .maybeSingle();
-
-  if (existente) {
-    return { ok: true, data: { chamadoId: existente.id } };
-  }
-
-  const { data: chamado, error: insertError } = await supabase
-    .from("chamados_garcom")
-    .insert({
-      restaurante_id: input.restauranteId,
-      mesa_id: input.mesaId,
-      sessao_mesa_id: null,
-      tipo: "abertura_mesa",
-      status: "pendente",
-    })
-    .select("id")
-    .single();
-
-  if (insertError || !chamado) {
-    return {
-      ok: false,
-      error: "Não foi possível solicitar abertura agora. Tente novamente.",
-    };
-  }
-
-  if (mesa.status === "livre" && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    const admin = createAdminSupabaseClient();
-    await admin
-      .from("mesas")
-      .update({ status: "aguardando_abertura" })
-      .eq("id", input.mesaId)
-      .eq("restaurante_id", input.restauranteId)
-      .eq("status", "livre");
-  }
-
-  return { ok: true, data: { chamadoId: chamado.id } };
+  return { ok: true, data: { chamadoId: result.data.chamadoId } };
 }
 
 interface EnviarPedidoItemInput {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/types/database.types";
@@ -64,11 +65,17 @@ export function useMesaRealtime({
     useState<ProdutoComAdicionais[]>(initialProdutos);
   const [pedidos, setPedidos] = useState<PedidoComItens[]>(initialPedidos);
 
+  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const onSessaoEncerradaRef = useRef(onSessaoEncerrada);
+  const sessaoAtivaIdRef = useRef<string | null>(initialSessao?.id ?? null);
   const produtosNomeMapRef = useRef<Map<string, string>>(
     new Map(initialProdutos.map((p) => [p.id, p.nome]))
   );
+
+  useEffect(() => {
+    sessaoAtivaIdRef.current = sessaoAtiva?.id ?? null;
+  }, [sessaoAtiva?.id]);
 
   useEffect(() => {
     onSessaoEncerradaRef.current = onSessaoEncerrada;
@@ -142,6 +149,66 @@ export function useMesaRealtime({
     [restauranteId, supabase]
   );
 
+  const verificarStatusViaApi = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({
+        mesaId: mesa.id,
+        restauranteId,
+      });
+      const response = await fetch(`/api/mesa/status?${params.toString()}`, {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!response.ok) return;
+
+      const payload = (await response.json()) as {
+        ok?: boolean;
+        mesa?: MesaPublica;
+        sessaoAtiva?: SessaoMesaPublica | null;
+        aberturaSolicitada?: boolean;
+      };
+
+      if (!payload.ok || !payload.mesa) return;
+
+      const apiMesa = payload.mesa;
+      setMesa(apiMesa);
+
+      if (
+        (apiMesa.status === "ocupada" ||
+          apiMesa.status === "fechamento_solicitado") &&
+        apiMesa.sessao_atual_id &&
+        payload.sessaoAtiva
+      ) {
+        const estavaBloqueada = !sessaoAtivaIdRef.current;
+        setSessaoAtiva({
+          ...payload.sessaoAtiva,
+          valor_total: Number(payload.sessaoAtiva.valor_total),
+        });
+        setAberturaSolicitada(false);
+        await syncPedidosSessao(payload.sessaoAtiva.id);
+        if (estavaBloqueada) {
+          router.refresh();
+        }
+        return;
+      }
+
+      if (apiMesa.status === "livre" || apiMesa.sessao_atual_id === null) {
+        const tinhaSessao = Boolean(sessaoAtivaIdRef.current);
+        setSessaoAtiva(null);
+        setPedidos([]);
+        setAberturaSolicitada(Boolean(payload.aberturaSolicitada));
+        if (tinhaSessao) {
+          onSessaoEncerradaRef.current?.();
+        }
+        return;
+      }
+
+      setAberturaSolicitada(Boolean(payload.aberturaSolicitada));
+    } catch {
+      // Ignore transient network errors during background polling.
+    }
+  }, [mesa.id, restauranteId, router, syncPedidosSessao]);
+
   const syncSessaoById = useCallback(
     async (sessaoId: string | null) => {
       if (!sessaoId) {
@@ -165,13 +232,15 @@ export function useMesaRealtime({
           ...sessao,
           valor_total: Number(sessao.valor_total),
         });
+        setAberturaSolicitada(false);
         await syncPedidosSessao(sessao.id);
+        router.refresh();
       } else {
-        setSessaoAtiva(null);
-        setPedidos([]);
+        // Fallback via servidor caso RLS anônimo restrinja leitura direta de sessoes_mesa.
+        await verificarStatusViaApi();
       }
     },
-    [restauranteId, supabase, syncPedidosSessao]
+    [restauranteId, router, supabase, syncPedidosSessao, verificarStatusViaApi]
   );
 
   useEffect(() => {
@@ -198,7 +267,8 @@ export function useMesaRealtime({
             onSessaoEncerradaRef.current?.();
             return;
           }
-          if (updated.sessao_atual_id) {
+          if (updated.status === "ocupada" || updated.sessao_atual_id) {
+            setAberturaSolicitada(false);
             void syncSessaoById(updated.sessao_atual_id);
           }
         }
@@ -215,11 +285,21 @@ export function useMesaRealtime({
           const row = payload.new as SessaoMesaPublica | undefined;
           if (!row) return;
           if (row.status === "ativa") {
+            setMesa((prev) => ({
+              ...prev,
+              status:
+                prev.status === "fechamento_solicitado"
+                  ? "fechamento_solicitado"
+                  : "ocupada",
+              sessao_atual_id: row.id,
+            }));
+            setAberturaSolicitada(false);
             setSessaoAtiva({
               ...row,
               valor_total: Number(row.valor_total),
             });
             void syncPedidosSessao(row.id);
+            router.refresh();
           } else if (row.status === "encerrada") {
             setSessaoAtiva(null);
             setPedidos([]);
@@ -275,7 +355,33 @@ export function useMesaRealtime({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [mesa.id, restauranteId, supabase, syncPedidosSessao, syncSessaoById]);
+  }, [mesa.id, restauranteId, router, supabase, syncPedidosSessao, syncSessaoById]);
+
+  useEffect(() => {
+    const waitingForUnlock =
+      !sessaoAtiva ||
+      mesa.status === "livre" ||
+      mesa.status === "aguardando_abertura";
+
+    if (!waitingForUnlock) return;
+
+    const intervalId = window.setInterval(() => {
+      void verificarStatusViaApi();
+    }, 2500);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void verificarStatusViaApi();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [mesa.status, sessaoAtiva, verificarStatusViaApi]);
 
   useEffect(() => {
     if (!sessaoAtiva?.id) return;
@@ -348,5 +454,6 @@ export function useMesaRealtime({
     pedidos,
     syncPedidosSessao,
     broadcastFechamentoCaixa,
+    verificarStatusViaApi,
   };
 }

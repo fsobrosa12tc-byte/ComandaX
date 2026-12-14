@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import QRCode from "qrcode";
 import { useEffect, useState, useTransition } from "react";
+import { formatMesaLabel } from "@/features/mesa/format";
 import { getPublicAppOrigin, normalizeAppOrigin } from "@/lib/app-url";
 import { criarMesaAction, excluirMesaAction } from "../actions";
 import type { MesaAdmin, MesasAdminBootstrapData } from "../types";
@@ -228,7 +229,7 @@ export function MesasAdminShell({ initialData }: MesasAdminShellProps) {
                 {staff.restauranteNome}
               </p>
               <h2 className="mt-1 text-2xl font-bold text-white print:text-slate-950">
-                Mesa {mesa.numero_identificador}
+                {formatMesaLabel(mesa.numero_identificador)}
               </h2>
 
               <div className="mt-4 flex h-48 w-48 items-center justify-center rounded-2xl bg-white p-3 shadow-inner">
@@ -236,7 +237,7 @@ export function MesasAdminShell({ initialData }: MesasAdminShellProps) {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={qrPng}
-                    alt={`QR Code Mesa ${mesa.numero_identificador}`}
+                    alt={`QR Code ${formatMesaLabel(mesa.numero_identificador)}`}
                     className="h-full w-full object-contain"
                   />
                 ) : (

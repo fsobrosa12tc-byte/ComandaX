@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { BellRing, Clock, Lock, ShieldCheck, UtensilsCrossed } from "lucide-react";
+import { formatMesaLabel } from "../format";
 import type { MesaPublica, RestaurantePublico } from "../types";
 
 interface TravaAntiTroteProps {
@@ -48,7 +49,7 @@ export function TravaAntiTrote({
           {restaurante.nome}
         </h1>
         <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-[#111827] px-3.5 py-1 text-xs font-medium text-cyan-400">
-          <span>Mesa {mesa.numero_identificador}</span>
+          <span>{formatMesaLabel(mesa.numero_identificador)}</span>
         </div>
       </header>
 
