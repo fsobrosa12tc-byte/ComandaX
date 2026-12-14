@@ -9,7 +9,13 @@ import {
   User,
   XCircle,
 } from "lucide-react";
-import { formatCurrencyBRL, formatMesaLabel, formatNumeroPedido } from "../format";
+import {
+  formatCurrencyBRL,
+  formatMesaLabel,
+  formatNumeroPedido,
+  getSaldoAbertoItem,
+  getValorPagoItem,
+} from "../format";
 import type { PedidoComItens, StatusPedido } from "../types";
 
 interface MinhaComandaTabProps {
@@ -65,9 +71,7 @@ export function MinhaComandaTab({
     .reduce(
       (acc, p) =>
         acc +
-        p.itens
-          .filter((i) => i.pago)
-          .reduce((sum, i) => sum + i.subtotal, 0),
+        p.itens.reduce((sum, i) => sum + getValorPagoItem(i), 0),
       0
     );
   const totalJaPago = Number((totalPagoPorItens + totalPagoPorValor).toFixed(2));
@@ -169,7 +173,11 @@ export function MinhaComandaTab({
                 </div>
 
                 <ul className="mt-3 space-y-2.5">
-                  {pedido.itens.map((item) => (
+                  {pedido.itens.map((item) => {
+                    const valorPagoItem = getValorPagoItem(item);
+                    const saldoAbertoItem = getSaldoAbertoItem(item);
+                    const parcial = !item.pago && valorPagoItem > 0.01;
+                    return (
                     <li
                       key={item.id}
                       className={`flex items-start justify-between gap-3 text-sm transition-opacity ${
@@ -189,6 +197,11 @@ export function MinhaComandaTab({
                               ✓ Pago
                               {item.pagador_nome ? ` (${item.pagador_nome})` : ""}
                             </span>
+                          ) : parcial ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                              Pago parc.: {formatCurrencyBRL(valorPagoItem)} • Resta:{" "}
+                              {formatCurrencyBRL(saldoAbertoItem)}
+                            </span>
                           ) : null}
                         </div>
                         {item.adicionais_selecionados.length > 0 ? (
@@ -205,17 +218,27 @@ export function MinhaComandaTab({
                           </p>
                         ) : null}
                       </div>
-                      <span
-                        className={`shrink-0 font-medium ${
-                          item.pago
-                            ? "text-emerald-400 line-through"
-                            : "text-slate-200"
-                        }`}
-                      >
-                        {formatCurrencyBRL(item.subtotal)}
-                      </span>
+                      <div className="shrink-0 text-right">
+                        <span
+                          className={`font-medium ${
+                            item.pago
+                              ? "text-emerald-400 line-through"
+                              : "text-slate-200"
+                          }`}
+                        >
+                          {formatCurrencyBRL(
+                            parcial ? saldoAbertoItem : item.subtotal
+                          )}
+                        </span>
+                        {parcial ? (
+                          <p className="text-[10px] text-slate-500">
+                            de {formatCurrencyBRL(item.subtotal)}
+                          </p>
+                        ) : null}
+                      </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
 
                 {pedido.observacao_geral ? (

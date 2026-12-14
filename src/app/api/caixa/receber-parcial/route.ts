@@ -7,6 +7,7 @@ interface ReceberParcialBody {
   sessaoMesaId?: string;
   tipo?: "parcial_itens" | "parcial_valor";
   itensIds?: string[];
+  qtdPessoasDivisao?: number;
   valorRecebido?: number;
   meioPagamento?: MeioPagamentoCaixa;
   pagadorNome?: string | null;
@@ -68,6 +69,7 @@ export async function POST(request: Request) {
       sessaoMesaId: body.sessaoMesaId,
       tipo,
       itensIds: body.itensIds,
+      qtdPessoasDivisao: body.qtdPessoasDivisao,
       valorRecebido: body.valorRecebido,
       meioPagamento: body.meioPagamento,
       pagadorNome: body.pagadorNome,

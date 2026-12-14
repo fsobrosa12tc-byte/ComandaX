@@ -15,6 +15,7 @@ export interface ReceberParcialInput {
   sessaoMesaId: string;
   tipo?: "parcial_itens" | "parcial_valor";
   itensIds?: string[];
+  qtdPessoasDivisao?: number;
   valorRecebido?: number;
   meioPagamento: MeioPagamentoCaixa;
   pagadorNome?: string | null;
@@ -128,10 +129,18 @@ export async function receberParcialCaixaCore(
     };
   }
 
-  const [itensRes, pagValorPrevRes] = await Promise.all([
+  let hasValorPagoColumn = true;
+  let itensRows: Array<{
+    id: string;
+    subtotal: number;
+    pago: boolean;
+    valor_pago?: number | null;
+  }> | null = null;
+
+  const [itensWithValorPagoRes, pagValorPrevRes] = await Promise.all([
     admin
       .from("pedido_itens")
-      .select("id, subtotal, pago")
+      .select("id, subtotal, pago, valor_pago")
       .eq("restaurante_id", sessao.restaurante_id)
       .in("pedido_id", pedidoIds),
     admin
@@ -142,24 +151,62 @@ export async function receberParcialCaixaCore(
       .eq("tipo", "parcial_valor"),
   ]);
 
-  if (itensRes.error) {
-    console.error("[RECEBER PARCIAL SELECT ITENS ERROR]", itensRes.error);
-    return {
-      ok: false,
-      statusCode: 500,
-      error:
-        "Estrutura de pagamento parcial não encontrada no banco. Execute a migration 004_pagamento_parcial_itens.sql.",
-    };
+  if (itensWithValorPagoRes.error) {
+    hasValorPagoColumn = false;
+    const itensFallbackRes = await admin
+      .from("pedido_itens")
+      .select("id, subtotal, pago")
+      .eq("restaurante_id", sessao.restaurante_id)
+      .in("pedido_id", pedidoIds);
+
+    if (itensFallbackRes.error) {
+      console.error("[RECEBER PARCIAL SELECT ITENS ERROR]", itensFallbackRes.error);
+      return {
+        ok: false,
+        statusCode: 500,
+        error:
+          "Estrutura de pagamento parcial não encontrada no banco. Execute a migration 004_pagamento_parcial_itens.sql.",
+      };
+    }
+    itensRows = itensFallbackRes.data;
+  } else {
+    itensRows = itensWithValorPagoRes.data;
   }
 
-  const todosItens = itensRes.data ?? [];
-  const totalPagoValorAntes = !pagValorPrevRes.error && pagValorPrevRes.data
-    ? Number(
-        pagValorPrevRes.data
-          .reduce((acc, p) => acc + Number(p.valor_recebido ?? 0), 0)
-          .toFixed(2)
-      )
-    : 0;
+  const todosItens = (itensRows ?? []).map((item) => {
+    const subtotalNum = Number(item.subtotal);
+    const valorPagoAtual = hasValorPagoColumn
+      ? Math.min(
+          subtotalNum,
+          Math.max(
+            0,
+            Number(item.valor_pago ?? (item.pago ? subtotalNum : 0))
+          )
+        )
+      : item.pago
+        ? subtotalNum
+        : 0;
+    const saldoAberto = Math.max(
+      0,
+      Number((subtotalNum - valorPagoAtual).toFixed(2))
+    );
+    return {
+      id: item.id,
+      subtotal: subtotalNum,
+      pago: Boolean(item.pago) || saldoAberto <= 0.01,
+      valorPagoAtual,
+      saldoAberto,
+    };
+  });
+
+  const totalPagoValorAntes =
+    !pagValorPrevRes.error && pagValorPrevRes.data
+      ? Number(
+          pagValorPrevRes.data
+            .reduce((acc, p) => acc + Number(p.valor_recebido ?? 0), 0)
+            .toFixed(2)
+        )
+      : 0;
 
   const nowIso = new Date().toISOString();
   const pagadorNomeLimpo = sanitizeFirstName(input.pagadorNome);
@@ -181,9 +228,10 @@ export async function receberParcialCaixaCore(
   let saldoRestante = 0;
 
   if (tipo === "parcial_valor") {
-    const somaNaoPagos = todosItens
-      .filter((i) => !i.pago)
-      .reduce((acc, item) => acc + Number(item.subtotal), 0);
+    const somaNaoPagos = todosItens.reduce(
+      (acc, item) => acc + item.saldoAberto,
+      0
+    );
     const saldoAntes = Math.max(
       0,
       Number((somaNaoPagos - totalPagoValorAntes).toFixed(2))
@@ -208,21 +256,39 @@ export async function receberParcialCaixaCore(
     const zerouSaldo = saldoRestante <= 0.01;
     if (zerouSaldo) {
       saldoRestante = 0;
-      paidIds = todosItens.filter((i) => !i.pago).map((i) => i.id);
+      const itensEmAberto = todosItens.filter((i) => i.saldoAberto > 0.01);
+      paidIds = itensEmAberto.map((i) => i.id);
       itensRestantesCount = 0;
-      if (paidIds.length > 0) {
-        await admin
-          .from("pedido_itens")
-          .update({
-            pago: true,
-            pago_em: nowIso,
-            pagador_nome: pagadorNomeLimpo,
-          })
-          .eq("restaurante_id", sessao.restaurante_id)
-          .in("id", paidIds);
+      if (itensEmAberto.length > 0) {
+        if (hasValorPagoColumn) {
+          await Promise.all(
+            itensEmAberto.map((item) =>
+              admin
+                .from("pedido_itens")
+                .update({
+                  pago: true,
+                  valor_pago: item.subtotal,
+                  pago_em: nowIso,
+                  pagador_nome: pagadorNomeLimpo,
+                })
+                .eq("restaurante_id", sessao.restaurante_id)
+                .eq("id", item.id)
+            )
+          );
+        } else {
+          await admin
+            .from("pedido_itens")
+            .update({
+              pago: true,
+              pago_em: nowIso,
+              pagador_nome: pagadorNomeLimpo,
+            })
+            .eq("restaurante_id", sessao.restaurante_id)
+            .in("id", paidIds);
+        }
       }
     } else {
-      itensRestantesCount = todosItens.filter((i) => !i.pago).length;
+      itensRestantesCount = todosItens.filter((i) => i.saldoAberto > 0.01).length;
     }
 
     const { error: pagInsertErr } = await admin
@@ -251,7 +317,7 @@ export async function receberParcialCaixaCore(
   } else {
     const selectedSet = new Set(input.itensIds ?? []);
     const itensParaPagar = todosItens.filter(
-      (item) => selectedSet.has(item.id) && !item.pago
+      (item) => selectedSet.has(item.id) && item.saldoAberto > 0.01
     );
 
     if (itensParaPagar.length === 0) {
@@ -264,48 +330,151 @@ export async function receberParcialCaixaCore(
     }
 
     paidIds = itensParaPagar.map((item) => item.id);
-    const paidIdsSet = new Set(paidIds);
-    const itensRestantes = todosItens.filter(
-      (item) => !item.pago && !paidIdsSet.has(item.id)
+    const totalSelecionadosAberto = Number(
+      itensParaPagar.reduce((acc, item) => acc + item.saldoAberto, 0).toFixed(2)
+    );
+    const qtdPessoas = Math.max(
+      1,
+      Math.min(20, Math.floor(input.qtdPessoasDivisao ?? 1))
     );
 
-    valorRecebido = Number(
-      itensParaPagar
-        .reduce((acc, item) => acc + Number(item.subtotal), 0)
-        .toFixed(2)
-    );
-    const brutoRestante = itensRestantes.reduce(
-      (acc, item) => acc + Number(item.subtotal),
-      0
-    );
-    saldoRestante = Math.max(
-      0,
-      Number((brutoRestante - totalPagoValorAntes).toFixed(2))
-    );
-    itensRestantesCount = saldoRestante <= 0.01 ? 0 : itensRestantes.length;
-    if (saldoRestante <= 0.01) saldoRestante = 0;
+    if (
+      typeof input.valorRecebido === "number" &&
+      Number.isFinite(input.valorRecebido) &&
+      input.valorRecebido > 0
+    ) {
+      valorRecebido = Math.min(
+        totalSelecionadosAberto,
+        Number(input.valorRecebido.toFixed(2))
+      );
+    } else {
+      valorRecebido =
+        qtdPessoas > 1
+          ? Math.min(
+              totalSelecionadosAberto,
+              Number((totalSelecionadosAberto / qtdPessoas).toFixed(2))
+            )
+          : totalSelecionadosAberto;
+    }
 
-    // 1. Marca apenas os itens selecionados como pagos
-    const { error: updateItensErr } = await admin
-      .from("pedido_itens")
-      .update({
-        pago: true,
-        pago_em: nowIso,
-        pagador_nome: pagadorNomeLimpo,
-      })
-      .eq("restaurante_id", sessao.restaurante_id)
-      .in("id", paidIds);
-
-    if (updateItensErr) {
-      console.error("[RECEBER PARCIAL UPDATE ITENS ERROR]", updateItensErr);
+    const isPagamentoParcialDeItens =
+      valorRecebido < totalSelecionadosAberto - 0.01;
+    if ((qtdPessoas > 1 || isPagamentoParcialDeItens) && !hasValorPagoColumn) {
       return {
         ok: false,
-        statusCode: 500,
-        error: `Erro ao marcar itens como pagos: ${updateItensErr.message}`,
+        statusCode: 409,
+        error:
+          "Execute a migration 005_divisao_itens_pessoas.sql no Supabase para habilitar divisão parcial de itens por N pessoas.",
       };
     }
 
-    // 2. Insere auditoria financeira em pagamentos_sessao
+    const ratio =
+      totalSelecionadosAberto > 0
+        ? valorRecebido / totalSelecionadosAberto
+        : 0;
+    let allocated = 0;
+    const itemUpdates = itensParaPagar.map((item, idx) => {
+      const isLast = idx === itensParaPagar.length - 1;
+      const parcelaItem = isLast
+        ? Math.min(
+            item.saldoAberto,
+            Math.max(0, Number((valorRecebido - allocated).toFixed(2)))
+          )
+        : Math.min(
+            item.saldoAberto,
+            Number((item.saldoAberto * ratio).toFixed(2))
+          );
+      allocated = Number((allocated + parcelaItem).toFixed(2));
+
+      const newValorPagoRaw = Number(
+        (item.valorPagoAtual + parcelaItem).toFixed(2)
+      );
+      const quitado = newValorPagoRaw >= item.subtotal - 0.01;
+      const newValorPago = quitado
+        ? item.subtotal
+        : Math.min(item.subtotal, newValorPagoRaw);
+
+      return {
+        id: item.id,
+        newValorPago,
+        quitado,
+      };
+    });
+
+    // 1. Atualiza valor_pago (e pago=true somente quando quitado >= subtotal - 0.01)
+    if (hasValorPagoColumn) {
+      const updateResults = await Promise.all(
+        itemUpdates.map((upd) =>
+          admin
+            .from("pedido_itens")
+            .update({
+              valor_pago: upd.newValorPago,
+              pago: upd.quitado,
+              ...(upd.quitado
+                ? { pago_em: nowIso, pagador_nome: pagadorNomeLimpo }
+                : {}),
+            })
+            .eq("restaurante_id", sessao.restaurante_id)
+            .eq("id", upd.id)
+        )
+      );
+      const failed = updateResults.find((r) => r.error);
+      if (failed?.error) {
+        console.error(
+          "[RECEBER PARCIAL UPDATE VALOR_PAGO ERROR]",
+          failed.error
+        );
+        return {
+          ok: false,
+          statusCode: 500,
+          error: `Erro ao atualizar pagamento dos itens: ${failed.error.message}`,
+        };
+      }
+    } else {
+      const { error: updateItensErr } = await admin
+        .from("pedido_itens")
+        .update({
+          pago: true,
+          pago_em: nowIso,
+          pagador_nome: pagadorNomeLimpo,
+        })
+        .eq("restaurante_id", sessao.restaurante_id)
+        .in("id", paidIds);
+
+      if (updateItensErr) {
+        console.error("[RECEBER PARCIAL UPDATE ITENS ERROR]", updateItensErr);
+        return {
+          ok: false,
+          statusCode: 500,
+          error: `Erro ao marcar itens como pagos: ${updateItensErr.message}`,
+        };
+      }
+    }
+
+    const updatedById = new Map(itemUpdates.map((u) => [u.id, u]));
+    let somaSaldoItensApos = 0;
+    let remainingOpenCount = 0;
+    for (const item of todosItens) {
+      const upd = updatedById.get(item.id);
+      const vpApos = upd ? upd.newValorPago : item.valorPagoAtual;
+      const saldoItemApos = Math.max(
+        0,
+        Number((item.subtotal - vpApos).toFixed(2))
+      );
+      if (saldoItemApos > 0.01) {
+        somaSaldoItensApos += saldoItemApos;
+        remainingOpenCount += 1;
+      }
+    }
+
+    saldoRestante = Math.max(
+      0,
+      Number((somaSaldoItensApos - totalPagoValorAntes).toFixed(2))
+    );
+    if (saldoRestante <= 0.01) saldoRestante = 0;
+    itensRestantesCount = saldoRestante <= 0.01 ? 0 : remainingOpenCount;
+
+    // 2. Insere auditoria financeira em pagamentos_sessao com o valor exato recebido
     const { error: pagInsertErr } = await admin
       .from("pagamentos_sessao")
       .insert({
@@ -349,9 +518,10 @@ export async function receberParcialCaixaCore(
   ]);
 
   const tudoPago = saldoRestante <= 0.01;
+  const shouldEncerrarSeZerar = input.encerrarSeZerar ?? true;
   let mesaLiberada = false;
 
-  if (tudoPago && input.encerrarSeZerar) {
+  if (tudoPago && shouldEncerrarSeZerar) {
     const closeRes = await fecharMesaStaffCore({
       mesaId: sessao.mesa_id,
       sessaoMesaId: sessao.id,

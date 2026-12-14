@@ -735,6 +735,7 @@ export async function solicitarFechamentoMesaCore(params: {
   modoFechamento: ModoFechamentoConta;
   qtdPessoasDivisao?: number;
   itensIds?: string[];
+  valorItensSelecionados?: number;
   valorSolicitado?: number;
   pagadorNome?: string | null;
 }): Promise<{ ok: true; chamadoId: string } | { ok: false; error: string }> {
@@ -777,9 +778,13 @@ export async function solicitarFechamentoMesaCore(params: {
   const solicitacaoJson = {
     modo: params.modoFechamento,
     itens_ids: Array.isArray(params.itensIds) ? params.itensIds : [],
+    qtd_pessoas: params.qtdPessoasDivisao ?? undefined,
+    valor_itens_selecionados:
+      params.valorItensSelecionados != null
+        ? Number(params.valorItensSelecionados.toFixed(2))
+        : undefined,
     valor_solicitado: Number((params.valorSolicitado ?? 0).toFixed(2)),
     pagador_nome: pagadorNomeLimpo,
-    qtd_pessoas: params.qtdPessoasDivisao ?? undefined,
     solicitado_em: new Date().toISOString(),
   };
 

@@ -10,6 +10,7 @@ interface SolicitarFechamentoBody {
   modoFechamento?: ModoFechamentoConta;
   qtdPessoasDivisao?: number;
   itensIds?: string[];
+  valorItensSelecionados?: number;
   valorSolicitado?: number;
   pagadorNome?: string | null;
 }
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
       modoFechamento: body.modoFechamento,
       qtdPessoasDivisao: body.qtdPessoasDivisao,
       itensIds: body.itensIds,
+      valorItensSelecionados: body.valorItensSelecionados,
       valorSolicitado: body.valorSolicitado,
       pagadorNome: body.pagadorNome,
     });

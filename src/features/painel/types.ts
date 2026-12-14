@@ -72,6 +72,7 @@ export interface PedidoResumoCaixa {
     observacao: string | null;
     adicionais: string[];
     pago: boolean;
+    valor_pago: number;
     pago_em?: string | null;
     pagador_nome?: string | null;
   }>;

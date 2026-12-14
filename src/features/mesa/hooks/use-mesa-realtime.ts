@@ -152,6 +152,7 @@ export function useMesaRealtime({
           pago?: boolean;
           pago_em?: string | null;
           pagador_nome?: string | null;
+          valor_pago?: number | null;
           subtotal: number;
           created_at: string;
         }> | null = null;
@@ -159,28 +160,42 @@ export function useMesaRealtime({
         const withPagoRes = await supabase
           .from("pedido_itens")
           .select(
-            "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, adicionais_selecionados, observacao, origem_ia_upsell, pago, pago_em, pagador_nome, subtotal, created_at"
+            "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, adicionais_selecionados, observacao, origem_ia_upsell, pago, pago_em, pagador_nome, valor_pago, subtotal, created_at"
           )
           .eq("restaurante_id", restauranteId)
           .in("pedido_id", pedidoIds)
           .order("created_at", { ascending: true });
 
         if (withPagoRes.error) {
-          const fallbackRes = await supabase
+          const withPagoBaseRes = await supabase
             .from("pedido_itens")
             .select(
-              "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, adicionais_selecionados, observacao, origem_ia_upsell, subtotal, created_at"
+              "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, adicionais_selecionados, observacao, origem_ia_upsell, pago, pago_em, pagador_nome, subtotal, created_at"
             )
             .eq("restaurante_id", restauranteId)
             .in("pedido_id", pedidoIds)
             .order("created_at", { ascending: true });
-          itensRows = fallbackRes.data;
+          if (withPagoBaseRes.error) {
+            const fallbackRes = await supabase
+              .from("pedido_itens")
+              .select(
+                "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, adicionais_selecionados, observacao, origem_ia_upsell, subtotal, created_at"
+              )
+              .eq("restaurante_id", restauranteId)
+              .in("pedido_id", pedidoIds)
+              .order("created_at", { ascending: true });
+            itensRows = fallbackRes.data;
+          } else {
+            itensRows = withPagoBaseRes.data;
+          }
         } else {
           itensRows = withPagoRes.data;
         }
 
         for (const row of itensRows ?? []) {
           const list = itensPorPedido.get(row.pedido_id) ?? [];
+          const subtotalNum = Number(row.subtotal);
+          const pagoBool = Boolean(row.pago);
           list.push({
             id: row.id,
             pedido_id: row.pedido_id,
@@ -196,10 +211,11 @@ export function useMesaRealtime({
             ),
             observacao: row.observacao,
             origem_ia_upsell: row.origem_ia_upsell,
-            pago: Boolean(row.pago),
+            pago: pagoBool,
             pago_em: row.pago_em ?? null,
             pagador_nome: row.pagador_nome ?? null,
-            subtotal: Number(row.subtotal),
+            valor_pago: Number(row.valor_pago ?? (pagoBool ? subtotalNum : 0)),
+            subtotal: subtotalNum,
             created_at: row.created_at,
           });
           itensPorPedido.set(row.pedido_id, list);

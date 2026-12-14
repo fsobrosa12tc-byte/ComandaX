@@ -2,7 +2,12 @@
 
 import { Check, ListChecks, Minus, Plus, Receipt, Users, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { formatCurrencyBRL, formatMesaLabel } from "../format";
+import {
+  formatCurrencyBRL,
+  formatMesaLabel,
+  getSaldoAbertoItem,
+  getValorPagoItem,
+} from "../format";
 import type { ModoFechamentoConta, PedidoComItens } from "../types";
 
 interface FechamentoDrawerProps {
@@ -15,6 +20,7 @@ interface FechamentoDrawerProps {
     modoFechamento: ModoFechamentoConta;
     qtdPessoasDivisao?: number;
     pagadorNome?: string;
+    valorItensSelecionados?: number;
     valorIndividualCalculado?: number;
     itensSelecionados?: Array<{
       pedidoItemId: string;
@@ -35,8 +41,9 @@ export function FechamentoDrawer({
 }: FechamentoDrawerProps) {
   const [modo, setModo] = useState<ModoFechamentoConta>("integral");
   const [qtdPessoas, setQtdPessoas] = useState(2);
+  const [qtdPessoasItens, setQtdPessoasItens] = useState(1);
   const [pagadorNome, setPagadorNome] = useState("");
-  const [selecaoItens, setSelecaoItens] = useState<Record<string, number>>({});
+  const [selecaoItens, setSelecaoItens] = useState<Record<string, boolean>>({});
 
   const itensConsumidos = useMemo(
     () =>
@@ -44,10 +51,12 @@ export function FechamentoDrawer({
         .filter((p) => p.status !== "cancelado")
         .flatMap((pedido) =>
           pedido.itens
-            .filter((item) => !item.pago)
+            .filter((item) => getSaldoAbertoItem(item) > 0.01)
             .map((item) => ({
               ...item,
               clienteNome: pedido.cliente_nome_opcional,
+              valorPagoAtual: getValorPagoItem(item),
+              saldoAberto: getSaldoAbertoItem(item),
             }))
         ),
     [pedidos]
@@ -66,40 +75,41 @@ export function FechamentoDrawer({
       valorParcela: number;
     }> = [];
 
-    let subtotalIndividual = 0;
+    let valorItensSelecionados = 0;
 
     for (const item of itensConsumidos) {
-      const fracao = selecaoItens[item.id];
-      if (!fracao) continue;
-      const valorParcela = item.subtotal / fracao;
-      subtotalIndividual += valorParcela;
+      if (!selecaoItens[item.id]) continue;
+      valorItensSelecionados += item.saldoAberto;
       selecionados.push({
         pedidoItemId: item.id,
         produtoNome: item.produto_nome,
-        fracaoDivisao: fracao,
-        valorParcela: Number(valorParcela.toFixed(2)),
+        fracaoDivisao: qtdPessoasItens,
+        valorParcela: Number((item.saldoAberto / qtdPessoasItens).toFixed(2)),
       });
     }
 
+    const totalSelecionadosRounded = Number(valorItensSelecionados.toFixed(2));
+    const valorSuaParte = Number(
+      (totalSelecionadosRounded / Math.max(1, qtdPessoasItens)).toFixed(2)
+    );
+    const restanteNaMesa = Math.max(
+      0,
+      Number((totalMesa - valorSuaParte).toFixed(2))
+    );
+
     return {
       selecionados,
-      subtotalIndividual: Number(subtotalIndividual.toFixed(2)),
+      valorItensSelecionados: totalSelecionadosRounded,
+      valorSuaParte,
+      restanteNaMesa,
     };
-  }, [itensConsumidos, selecaoItens]);
+  }, [itensConsumidos, selecaoItens, qtdPessoasItens, totalMesa]);
 
   const toggleItem = (itemId: string) => {
-    setSelecaoItens((prev) => {
-      if (prev[itemId]) {
-        const next = { ...prev };
-        delete next[itemId];
-        return next;
-      }
-      return { ...prev, [itemId]: 1 };
-    });
-  };
-
-  const setFracaoItem = (itemId: string, fracao: number) => {
-    setSelecaoItens((prev) => ({ ...prev, [itemId]: fracao }));
+    setSelecaoItens((prev) => ({
+      ...prev,
+      [itemId]: !prev[itemId],
+    }));
   };
 
   const handleConfirm = () => {
@@ -122,8 +132,10 @@ export function FechamentoDrawer({
 
     onConfirm({
       modoFechamento: "por_itens",
+      qtdPessoasDivisao: qtdPessoasItens,
       pagadorNome: pagadorNome.trim() || undefined,
-      valorIndividualCalculado: resumoPorItens.subtotalIndividual,
+      valorItensSelecionados: resumoPorItens.valorItensSelecionados,
+      valorIndividualCalculado: resumoPorItens.valorSuaParte,
       itensSelecionados: resumoPorItens.selecionados,
     });
   };
@@ -283,8 +295,8 @@ export function FechamentoDrawer({
               ) : null}
 
               {itensConsumidos.map((item) => {
-                const fracao = selecaoItens[item.id];
-                const isChecked = Boolean(fracao);
+                const isChecked = Boolean(selecaoItens[item.id]);
+                const hasPagamentoParcial = item.valorPagoAtual > 0.01;
                 return (
                   <div
                     key={item.id}
@@ -309,56 +321,111 @@ export function FechamentoDrawer({
                         >
                           {isChecked ? <Check className="h-3.5 w-3.5" /> : null}
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-sm font-medium text-white">
                             {item.quantidade}x {item.produto_nome}
                           </p>
-                          {item.clienteNome ? (
+                          {hasPagamentoParcial ? (
+                            <p className="mt-0.5 inline-flex flex-wrap items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                              Já pago: {formatCurrencyBRL(item.valorPagoAtual)} • Resta:{" "}
+                              {formatCurrencyBRL(item.saldoAberto)}
+                            </p>
+                          ) : item.clienteNome ? (
                             <p className="text-[11px] text-slate-400">
                               Pedido por {item.clienteNome}
                             </p>
                           ) : null}
                         </div>
                       </div>
-                      <span className="shrink-0 text-sm font-semibold text-slate-200">
-                        {formatCurrencyBRL(item.subtotal)}
-                      </span>
-                    </button>
-
-                    {isChecked ? (
-                      <div className="mt-2.5 flex items-center justify-between border-t border-slate-800/70 pt-2.5">
-                        <span className="text-[11px] text-slate-300">
-                          Compartilhado?
+                      <div className="shrink-0 text-right">
+                        <span className="text-sm font-semibold text-slate-200">
+                          {formatCurrencyBRL(item.saldoAberto)}
                         </span>
-                        <div className="flex gap-1.5">
-                          {[1, 2, 3, 4].map((divisor) => (
-                            <button
-                              key={divisor}
-                              type="button"
-                              onClick={() => setFracaoItem(item.id, divisor)}
-                              className={`min-h-8 rounded-lg px-2.5 text-xs font-semibold ${
-                                fracao === divisor
-                                  ? "bg-amber-400 text-slate-950"
-                                  : "bg-[#090E1A] text-slate-300"
-                              }`}
-                            >
-                              {divisor === 1 ? "Inteiro" : `÷ ${divisor}`}
-                            </button>
-                          ))}
-                        </div>
+                        {hasPagamentoParcial ? (
+                          <p className="text-[10px] text-slate-500">
+                            de {formatCurrencyBRL(item.subtotal)}
+                          </p>
+                        ) : null}
                       </div>
-                    ) : null}
+                    </button>
                   </div>
                 );
               })}
 
-              <div className="rounded-xl border border-amber-500/30 bg-[#111827] p-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-slate-400">
-                    Seu subtotal individual
+              {itensConsumidos.length > 0 ? (
+                <div className="rounded-xl border border-slate-800 bg-[#111827] p-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-medium text-slate-200">
+                        Dividir estes itens por quantas pessoas?
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {qtdPessoasItens === 1
+                          ? "Pagamento integral dos itens selecionados"
+                          : `Cada pessoa paga 1/${qtdPessoasItens} do total selecionado`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Diminuir pessoas na divisão dos itens"
+                        onClick={() =>
+                          setQtdPessoasItens((n) => Math.max(1, n - 1))
+                        }
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-[#090E1A] text-white"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <span className="min-w-7 text-center text-base font-bold text-white">
+                        {qtdPessoasItens}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Aumentar pessoas na divisão dos itens"
+                        onClick={() =>
+                          setQtdPessoasItens((n) => Math.min(20, n + 1))
+                        }
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-300"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="space-y-2 rounded-xl border border-amber-500/30 bg-[#111827] p-4">
+                <div className="flex items-center justify-between text-xs text-slate-300">
+                  <span>Subtotal dos Itens Selecionados</span>
+                  <span className="font-semibold text-white">
+                    {formatCurrencyBRL(resumoPorItens.valorItensSelecionados)}
                   </span>
-                  <span className="text-xl font-bold text-amber-400">
-                    {formatCurrencyBRL(resumoPorItens.subtotalIndividual)}
+                </div>
+
+                {qtdPessoasItens > 1 ? (
+                  <div className="flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2">
+                    <span className="text-xs font-semibold text-emerald-300">
+                      Sua parte (1 de {qtdPessoasItens} pessoas)
+                    </span>
+                    <span className="text-lg font-bold text-emerald-400">
+                      {formatCurrencyBRL(resumoPorItens.valorSuaParte)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-slate-400">
+                      Valor a pagar agora
+                    </span>
+                    <span className="text-xl font-bold text-amber-400">
+                      {formatCurrencyBRL(resumoPorItens.valorSuaParte)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
+                  <span>Restante que ficará em aberto na mesa</span>
+                  <span className="font-semibold text-amber-300">
+                    {formatCurrencyBRL(resumoPorItens.restanteNaMesa)}
                   </span>
                 </div>
               </div>

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { chamarGarcomAction } from "../actions";
-import { formatCurrencyBRL } from "../format";
+import { formatCurrencyBRL, getSaldoAbertoItem } from "../format";
 import { useMesaRealtime } from "../hooks/use-mesa-realtime";
 import type {
   ItemCarrinhoLocal,
@@ -141,9 +141,10 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
       .reduce(
         (acc, pedido) =>
           acc +
-          pedido.itens
-            .filter((item) => !item.pago)
-            .reduce((sum, item) => sum + item.subtotal, 0),
+          pedido.itens.reduce(
+            (sum, item) => sum + getSaldoAbertoItem(item),
+            0
+          ),
         0
       );
     return Math.max(
@@ -326,6 +327,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     modoFechamento: ModoFechamentoConta;
     qtdPessoasDivisao?: number;
     pagadorNome?: string;
+    valorItensSelecionados?: number;
     valorIndividualCalculado?: number;
     itensSelecionados?: Array<{
       pedidoItemId: string;
@@ -355,6 +357,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
             qtdPessoasDivisao: payload.qtdPessoasDivisao,
             pagadorNome: payload.pagadorNome ?? null,
             itensIds,
+            valorItensSelecionados: payload.valorItensSelecionados,
             valorSolicitado:
               payload.valorIndividualCalculado ?? subtotalComanda,
           }),
@@ -381,6 +384,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
           qtdPessoasDivisao: payload.qtdPessoasDivisao,
           pagadorNome: payload.pagadorNome ?? null,
           valorTotalMesa: subtotalComanda,
+          valorItensSelecionados: payload.valorItensSelecionados,
           valorIndividualCalculado: payload.valorIndividualCalculado,
           itensSelecionados: payload.itensSelecionados,
           solicitadoEm: new Date().toISOString(),

@@ -594,6 +594,7 @@ export interface Database {
           origem_ia_upsell: boolean;
           adicionais_selecionados: Json;
           pago: boolean;
+          valor_pago: number;
           pago_em: string | null;
           pagador_nome: string | null;
           created_at: string;
@@ -612,6 +613,7 @@ export interface Database {
           origem_ia_upsell?: boolean;
           adicionais_selecionados?: Json;
           pago?: boolean;
+          valor_pago?: number;
           pago_em?: string | null;
           pagador_nome?: string | null;
           created_at?: string;
@@ -630,6 +632,7 @@ export interface Database {
           origem_ia_upsell?: boolean;
           adicionais_selecionados?: Json;
           pago?: boolean;
+          valor_pago?: number;
           pago_em?: string | null;
           pagador_nome?: string | null;
           created_at?: string;

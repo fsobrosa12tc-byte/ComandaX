@@ -9,7 +9,12 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
+import {
+  formatCurrencyBRL,
+  formatMesaLabel,
+  getSaldoAbertoItem,
+  getValorPagoItem,
+} from "@/features/mesa/format";
 import { createClient } from "@/lib/supabase/client";
 import { useAlertSound } from "../hooks/use-alert-sound";
 import type {
@@ -95,12 +100,14 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
     const pagoMap = new Map<string, number>();
 
     for (const pedido of initialData.pedidosAtivos) {
-      const somaAberto = pedido.itens
-        .filter((i) => !i.pago)
-        .reduce((acc, item) => acc + item.subtotal, 0);
-      const somaPago = pedido.itens
-        .filter((i) => i.pago)
-        .reduce((acc, item) => acc + item.subtotal, 0);
+      const somaAberto = pedido.itens.reduce(
+        (acc, item) => acc + getSaldoAbertoItem(item),
+        0
+      );
+      const somaPago = pedido.itens.reduce(
+        (acc, item) => acc + getValorPagoItem(item),
+        0
+      );
 
       abertoMap.set(
         pedido.sessao_mesa_id,

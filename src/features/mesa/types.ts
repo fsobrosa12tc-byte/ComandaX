@@ -75,9 +75,10 @@ export interface AdicionalSelecionado {
 export interface SolicitacaoFechamentoPayload {
   modo: ModoFechamentoConta;
   itens_ids: string[];
+  qtd_pessoas?: number;
+  valor_itens_selecionados?: number;
   valor_solicitado: number;
   pagador_nome?: string | null;
-  qtd_pessoas?: number;
   solicitado_em: string;
 }
 
@@ -92,6 +93,7 @@ export interface PedidoItemComProduto {
   observacao: string | null;
   origem_ia_upsell: boolean;
   pago: boolean;
+  valor_pago: number;
   pago_em: string | null;
   pagador_nome: string | null;
   subtotal: number;
@@ -151,6 +153,7 @@ export interface FechamentoBroadcastPayload {
   qtdPessoasDivisao?: number;
   pagadorNome?: string | null;
   valorTotalMesa: number;
+  valorItensSelecionados?: number;
   valorIndividualCalculado?: number;
   itensSelecionados?: Array<{
     pedidoItemId: string;

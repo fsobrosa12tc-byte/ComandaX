@@ -126,7 +126,7 @@ export async function fecharMesaStaffCore(
 
   // Verifica se já houve pagamentos parciais e coleta itens ainda abertos nesta sessão
   let valorJaPagoParcial = 0;
-  let openItensIds: string[] = [];
+  let openItens: Array<{ id: string; subtotal: number }> = [];
 
   if (sessaoIds.length > 0) {
     const [{ data: pagPrevios, error: pagPrevErr }, { data: pedidosAtivos }] =
@@ -153,18 +153,23 @@ export async function fecharMesaStaffCore(
 
     const pedidoIds = (pedidosAtivos ?? []).map((p) => p.id);
     if (pedidoIds.length > 0) {
-      const { data: openItens, error: openErr } = await admin
+      const { data: openItensRows, error: openErr } = await admin
         .from("pedido_itens")
-        .select("id")
+        .select("id, subtotal")
         .eq("restaurante_id", mesa.restaurante_id)
         .in("pedido_id", pedidoIds)
         .eq("pago", false);
 
-      if (!openErr && openItens) {
-        openItensIds = openItens.map((i) => i.id);
+      if (!openErr && openItensRows) {
+        openItens = openItensRows.map((i) => ({
+          id: i.id,
+          subtotal: Number(i.subtotal),
+        }));
       }
     }
   }
+
+  const openItensIds = openItens.map((i) => i.id);
 
   const valorTotalSessaoConsolidado = Number(
     (valorJaPagoParcial + valorFinal).toFixed(2)
@@ -205,13 +210,24 @@ export async function fecharMesaStaffCore(
     };
   }
 
-  // Quita itens ainda abertos e registra auditoria em pagamentos_sessao (se migration 004 ativa)
-  if (openItensIds.length > 0) {
-    await admin
-      .from("pedido_itens")
-      .update({ pago: true, pago_em: nowIso })
-      .eq("restaurante_id", mesa.restaurante_id)
-      .in("id", openItensIds);
+  // Quita itens ainda abertos e registra auditoria em pagamentos_sessao (se migration 004/005 ativa)
+  if (openItens.length > 0) {
+    const itemUpdates = await Promise.all(
+      openItens.map((item) =>
+        admin
+          .from("pedido_itens")
+          .update({ pago: true, pago_em: nowIso, valor_pago: item.subtotal })
+          .eq("restaurante_id", mesa.restaurante_id)
+          .eq("id", item.id)
+      )
+    );
+    if (itemUpdates.some((res) => res.error)) {
+      await admin
+        .from("pedido_itens")
+        .update({ pago: true, pago_em: nowIso })
+        .eq("restaurante_id", mesa.restaurante_id)
+        .in("id", openItensIds);
+    }
   }
 
   const targetSessaoId =

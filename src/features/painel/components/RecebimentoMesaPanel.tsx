@@ -16,7 +16,12 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
+import {
+  formatCurrencyBRL,
+  formatMesaLabel,
+  getSaldoAbertoItem,
+  getValorPagoItem,
+} from "@/features/mesa/format";
 import type {
   FechamentoDetalheRealtime,
   MeioPagamentoCaixa,
@@ -87,34 +92,53 @@ export function RecebimentoMesaPanel({
     solicitacaoDb?.qtd_pessoas ??
     sessao.qtd_pessoas_divisao ??
     2;
+  const qtdPessoasItensSolicitada =
+    modoSolicitado === "por_itens"
+      ? Math.max(
+          1,
+          Math.min(
+            20,
+            detalheBroadcast?.qtdPessoasDivisao ??
+              solicitacaoDb?.qtd_pessoas ??
+              sessao.qtd_pessoas_divisao ??
+              1
+          )
+        )
+      : 1;
 
   const itensComanda = useMemo(
     () =>
       pedidosSessao.flatMap((pedido) =>
-        pedido.itens.map((item) => ({
-          id: item.id,
-          produto_nome: item.produto_nome,
-          quantidade: item.quantidade,
-          subtotal: item.subtotal,
-          adicionais: item.adicionais ?? [],
-          observacao: item.observacao,
-          cliente_nome_opcional: pedido.cliente_nome_opcional,
-          pago: Boolean(item.pago),
-          pagador_nome: item.pagador_nome ?? null,
-        }))
+        pedido.itens.map((item) => {
+          const valorPago = getValorPagoItem(item);
+          const saldoAberto = getSaldoAbertoItem(item);
+          return {
+            id: item.id,
+            produto_nome: item.produto_nome,
+            quantidade: item.quantidade,
+            subtotal: item.subtotal,
+            valor_pago: valorPago,
+            saldo_aberto: saldoAberto,
+            adicionais: item.adicionais ?? [],
+            observacao: item.observacao,
+            cliente_nome_opcional: pedido.cliente_nome_opcional,
+            pago: Boolean(item.pago) || saldoAberto <= 0.01,
+            pagador_nome: item.pagador_nome ?? null,
+          };
+        })
       ),
     [pedidosSessao]
   );
 
   const itensEmAberto = useMemo(
-    () => itensComanda.filter((i) => !i.pago),
+    () => itensComanda.filter((i) => i.saldo_aberto > 0.01),
     [itensComanda]
   );
 
   const totalBrutoNaoPago = useMemo(
     () =>
       Number(
-        itensEmAberto.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2)
+        itensEmAberto.reduce((acc, i) => acc + i.saldo_aberto, 0).toFixed(2)
       ),
     [itensEmAberto]
   );
@@ -123,8 +147,7 @@ export function RecebimentoMesaPanel({
     () =>
       Number(
         itensComanda
-          .filter((i) => i.pago)
-          .reduce((acc, i) => acc + i.subtotal, 0)
+          .reduce((acc, i) => acc + i.valor_pago, 0)
           .toFixed(2)
       ),
     [itensComanda]
@@ -180,6 +203,9 @@ export function RecebimentoMesaPanel({
   const [qtdPessoas, setQtdPessoas] = useState<number>(
     Math.max(2, qtdPessoasSolicitada)
   );
+  const [qtdPessoasItens, setQtdPessoasItens] = useState<number>(
+    qtdPessoasItensSolicitada
+  );
   const [pagadorNome, setPagadorNome] = useState<string>(pagadorSolicitado);
   const [meioPagamento, setMeioPagamento] =
     useState<MeioPagamentoCaixa>("pix");
@@ -205,6 +231,12 @@ export function RecebimentoMesaPanel({
   }, [qtdPessoasSolicitada]);
 
   useEffect(() => {
+    if (modoSolicitado === "por_itens") {
+      setQtdPessoasItens(qtdPessoasItensSolicitada);
+    }
+  }, [modoSolicitado, qtdPessoasItensSolicitada]);
+
+  useEffect(() => {
     if (pagadorSolicitado) {
       setPagadorNome(pagadorSolicitado);
     }
@@ -225,18 +257,23 @@ export function RecebimentoMesaPanel({
   const valorItensSelecionados = useMemo(
     () =>
       Number(
-        itensSelecionados.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2)
+        itensSelecionados.reduce((acc, i) => acc + i.saldo_aberto, 0).toFixed(2)
       ),
     [itensSelecionados]
   );
+
+  const valorCobrarPorItens = useMemo(() => {
+    if (qtdPessoasItens <= 1) return valorItensSelecionados;
+    return Number((valorItensSelecionados / qtdPessoasItens).toFixed(2));
+  }, [qtdPessoasItens, valorItensSelecionados]);
 
   const saldoAposSelecao = useMemo(
     () =>
       Math.max(
         0,
-        Number((saldoEmAberto - valorItensSelecionados).toFixed(2))
+        Number((saldoEmAberto - valorCobrarPorItens).toFixed(2))
       ),
-    [saldoEmAberto, valorItensSelecionados]
+    [saldoEmAberto, valorCobrarPorItens]
   );
 
   const cotaPorPessoa = useMemo(() => {
@@ -279,9 +316,11 @@ export function RecebimentoMesaPanel({
           sessaoMesaId: sessao.id,
           tipo: "parcial_itens",
           itensIds: selectedIds,
+          qtdPessoasDivisao: qtdPessoasItens,
+          valorRecebido: valorCobrarPorItens,
           meioPagamento,
           pagadorNome: pagadorNome.trim() || null,
-          encerrarSeZerar: false,
+          encerrarSeZerar: true,
         }),
       });
       const payload = (await response.json()) as {
@@ -332,7 +371,7 @@ export function RecebimentoMesaPanel({
           valorRecebido: cotaPorPessoa,
           meioPagamento,
           pagadorNome: pagadorNome.trim() || `Cota (1/${qtdPessoas})`,
-          encerrarSeZerar: false,
+          encerrarSeZerar: true,
         }),
       });
       const payload = (await response.json()) as {
@@ -600,6 +639,7 @@ export function RecebimentoMesaPanel({
                     <div className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1">
                       {itensEmAberto.map((item) => {
                         const checked = selectedSet.has(item.id);
+                        const hasParcial = item.valor_pago > 0.01;
                         return (
                           <button
                             key={item.id}
@@ -625,6 +665,12 @@ export function RecebimentoMesaPanel({
                                 <p className="font-medium">
                                   {item.quantidade}x {item.produto_nome}
                                 </p>
+                                {hasParcial ? (
+                                  <p className="mt-0.5 inline-block rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                                    Já pago: {formatCurrencyBRL(item.valor_pago)} • Resta:{" "}
+                                    {formatCurrencyBRL(item.saldo_aberto)}
+                                  </p>
+                                ) : null}
                                 {item.adicionais.length > 0 ? (
                                   <p className="text-[11px] text-slate-400">
                                     + {item.adicionais.join(", ")}
@@ -632,22 +678,97 @@ export function RecebimentoMesaPanel({
                                 ) : null}
                               </div>
                             </div>
-                            <span className="shrink-0 font-semibold">
-                              {formatCurrencyBRL(item.subtotal)}
-                            </span>
+                            <div className="shrink-0 text-right">
+                              <span className="font-semibold">
+                                {formatCurrencyBRL(item.saldo_aberto)}
+                              </span>
+                              {hasParcial ? (
+                                <p className="text-[10px] text-slate-500">
+                                  de {formatCurrencyBRL(item.subtotal)}
+                                </p>
+                              ) : null}
+                            </div>
                           </button>
                         );
                       })}
                     </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#111827]/80 px-3 py-2">
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-200">
+                          Dividir itens selecionados por:
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          {qtdPessoasItens === 1
+                            ? "Cobrança integral dos itens marcados"
+                            : `Cobrando 1 de ${qtdPessoasItens} pessoas`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label="Diminuir pessoas dos itens selecionados"
+                          onClick={() =>
+                            setQtdPessoasItens((n) => Math.max(1, n - 1))
+                          }
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-[#090E1A] text-white"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={qtdPessoasItens}
+                          aria-label="Pessoas dividindo os itens selecionados"
+                          onChange={(e) => {
+                            const v = Math.floor(Number(e.target.value));
+                            if (Number.isFinite(v)) {
+                              setQtdPessoasItens(Math.max(1, Math.min(20, v)));
+                            }
+                          }}
+                          className="h-8 w-12 rounded-lg border border-slate-700 bg-[#090E1A] text-center text-xs font-bold text-white focus:border-emerald-500 focus:outline-none"
+                        />
+                        <span className="text-[11px] text-slate-400">
+                          {qtdPessoasItens === 1 ? "pessoa" : "pessoas"}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Aumentar pessoas dos itens selecionados"
+                          onClick={() =>
+                            setQtdPessoasItens((n) => Math.min(20, n + 1))
+                          }
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-800 pt-3">
-                    <span className="text-xs font-medium text-slate-300">
-                      Receber Agora
-                    </span>
-                    <span className="text-xl font-bold text-emerald-400">
-                      {formatCurrencyBRL(valorItensSelecionados)}
-                    </span>
+                  <div className="mt-4 space-y-1.5 border-t border-slate-800 pt-3">
+                    {qtdPessoasItens > 1 ? (
+                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <span>
+                          Itens Selecionados ({itensSelecionados.length}{" "}
+                          {itensSelecionados.length === 1 ? "item" : "itens"})
+                        </span>
+                        <span className="font-semibold text-slate-200">
+                          {formatCurrencyBRL(valorItensSelecionados)} (÷{" "}
+                          {qtdPessoasItens})
+                        </span>
+                      </div>
+                    ) : null}
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-200">
+                        {qtdPessoasItens > 1
+                          ? `Valor a Cobrar Agora (1/${qtdPessoasItens})`
+                          : "Valor a Cobrar Agora"}
+                      </span>
+                      <span className="text-xl font-bold text-emerald-400">
+                        {formatCurrencyBRL(valorCobrarPorItens)}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -658,14 +779,33 @@ export function RecebimentoMesaPanel({
                         Ficarão em Aberto ({itensRestantesNaoSelecionados.length})
                       </p>
                       <span className="text-[11px] text-slate-400">
-                        Mesa segue ocupada
+                        {saldoAposSelecao > 0.01
+                          ? "Mesa segue ocupada"
+                          : "Quitará a mesa"}
                       </span>
                     </div>
 
+                    {qtdPessoasItens > 1 && valorItensSelecionados > 0 ? (
+                      <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-amber-200">
+                        Restante dos itens divididos (
+                        {qtdPessoasItens - 1}/{qtdPessoasItens}):{" "}
+                        <strong>
+                          {formatCurrencyBRL(
+                            Math.max(
+                              0,
+                              valorItensSelecionados - valorCobrarPorItens
+                            )
+                          )}
+                        </strong>{" "}
+                        continuará em aberto nos respectivos itens.
+                      </div>
+                    ) : null}
+
                     {itensRestantesNaoSelecionados.length === 0 ? (
-                      <p className="py-8 text-center text-xs text-slate-400">
-                        Todos os itens em aberto estão selecionados para cobrança
-                        agora.
+                      <p className="py-6 text-center text-xs text-slate-400">
+                        {qtdPessoasItens > 1
+                          ? "Todos os itens em aberto estão no grupo dividido; os demais pagadores continuarão em aberto na mesa."
+                          : "Todos os itens em aberto estão selecionados para cobrança agora."}
                       </p>
                     ) : (
                       <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto pr-1">
@@ -678,7 +818,7 @@ export function RecebimentoMesaPanel({
                               {item.quantidade}x {item.produto_nome}
                             </span>
                             <span className="shrink-0 font-semibold text-amber-200">
-                              {formatCurrencyBRL(item.subtotal)}
+                              {formatCurrencyBRL(item.saldo_aberto)}
                             </span>
                           </li>
                         ))}
@@ -688,7 +828,7 @@ export function RecebimentoMesaPanel({
 
                   <div className="mt-4 flex items-center justify-between border-t border-slate-800 pt-3">
                     <span className="text-xs font-medium text-slate-300">
-                      Saldo que Ficará em Aberto
+                      Saldo que Permanecerá em Aberto
                     </span>
                     <span className="text-xl font-bold text-amber-300">
                       {formatCurrencyBRL(saldoAposSelecao)}
@@ -891,7 +1031,7 @@ export function RecebimentoMesaPanel({
                       {submitting
                         ? "Registrando..."
                         : `Receber Itens (${formatCurrencyBRL(
-                            valorItensSelecionados
+                            valorCobrarPorItens
                           )})`}
                     </span>
                   </button>

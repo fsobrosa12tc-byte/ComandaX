@@ -326,26 +326,40 @@ export async function computeDashboardKpis(
     let somaItensNaoPagos = 0;
 
     if (pedidosAbertosIds.length > 0) {
-      const withPago = await db
+      const withValorPago = await db
         .from("pedido_itens")
-        .select("subtotal, pago")
+        .select("subtotal, pago, valor_pago")
         .eq("restaurante_id", staff.restauranteId)
         .in("pedido_id", pedidosAbertosIds);
 
-      if (withPago.error) {
-        const fallback = await db
+      if (withValorPago.error) {
+        const withPago = await db
           .from("pedido_itens")
-          .select("subtotal")
+          .select("subtotal, pago")
           .eq("restaurante_id", staff.restauranteId)
           .in("pedido_id", pedidosAbertosIds);
-        for (const r of fallback.data ?? []) {
-          somaItensNaoPagos += Number(r.subtotal ?? 0);
-        }
-      } else {
-        for (const r of withPago.data ?? []) {
-          if (!r.pago) {
+
+        if (withPago.error) {
+          const fallback = await db
+            .from("pedido_itens")
+            .select("subtotal")
+            .eq("restaurante_id", staff.restauranteId)
+            .in("pedido_id", pedidosAbertosIds);
+          for (const r of fallback.data ?? []) {
             somaItensNaoPagos += Number(r.subtotal ?? 0);
           }
+        } else {
+          for (const r of withPago.data ?? []) {
+            if (!r.pago) {
+              somaItensNaoPagos += Number(r.subtotal ?? 0);
+            }
+          }
+        }
+      } else {
+        for (const r of withValorPago.data ?? []) {
+          const sub = Number(r.subtotal ?? 0);
+          const pagoVal = Number(r.valor_pago ?? (r.pago ? sub : 0));
+          somaItensNaoPagos += Math.max(0, sub - pagoVal);
         }
       }
     }

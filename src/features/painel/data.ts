@@ -135,6 +135,10 @@ function parseSolicitacaoFechamento(
   return {
     modo,
     itens_ids: itensIds,
+    valor_itens_selecionados:
+      typeof obj.valor_itens_selecionados === "number"
+        ? obj.valor_itens_selecionados
+        : undefined,
     valor_solicitado:
       typeof obj.valor_solicitado === "number" ? obj.valor_solicitado : 0,
     pagador_nome:
@@ -287,27 +291,39 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
         pago?: boolean;
         pago_em?: string | null;
         pagador_nome?: string | null;
+        valor_pago?: number | null;
       }> | null = null;
 
-      const withPagoRes = await supabase
+      const withValorPagoRes = await supabase
         .from("pedido_itens")
         .select(
-          "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, adicionais_selecionados, pago, pago_em, pagador_nome"
+          "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, adicionais_selecionados, pago, pago_em, pagador_nome, valor_pago"
         )
         .eq("restaurante_id", staff.restauranteId)
         .in("pedido_id", pedidoIds);
 
-      if (withPagoRes.error) {
-        const fallbackRes = await supabase
+      if (withValorPagoRes.error) {
+        const withPagoRes = await supabase
           .from("pedido_itens")
           .select(
-            "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, adicionais_selecionados"
+            "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, adicionais_selecionados, pago, pago_em, pagador_nome"
           )
           .eq("restaurante_id", staff.restauranteId)
           .in("pedido_id", pedidoIds);
-        itensRows = fallbackRes.data;
+        if (withPagoRes.error) {
+          const fallbackRes = await supabase
+            .from("pedido_itens")
+            .select(
+              "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, adicionais_selecionados"
+            )
+            .eq("restaurante_id", staff.restauranteId)
+            .in("pedido_id", pedidoIds);
+          itensRows = fallbackRes.data;
+        } else {
+          itensRows = withPagoRes.data;
+        }
       } else {
-        itensRows = withPagoRes.data;
+        itensRows = withValorPagoRes.data;
       }
 
       for (const row of itensRows ?? []) {
@@ -322,6 +338,8 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
           .map((entry) => (typeof entry.nome === "string" ? entry.nome : ""))
           .filter(Boolean);
 
+        const subtotalNum = Number(row.subtotal);
+        const pagoBool = Boolean(row.pago);
         const list = itensPorPedido.get(row.pedido_id) ?? [];
         list.push({
           id: row.id,
@@ -332,12 +350,13 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
             "Item",
           quantidade: row.quantidade,
           preco_unitario: Number(row.preco_unitario),
-          subtotal: Number(row.subtotal),
+          subtotal: subtotalNum,
           observacao: row.observacao,
           adicionais,
-          pago: Boolean(row.pago),
+          pago: pagoBool,
           pago_em: row.pago_em ?? null,
           pagador_nome: row.pagador_nome ?? null,
+          valor_pago: Number(row.valor_pago ?? (pagoBool ? subtotalNum : 0)),
         });
         itensPorPedido.set(row.pedido_id, list);
       }

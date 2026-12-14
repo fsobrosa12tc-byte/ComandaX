@@ -34,6 +34,28 @@ export function formatNumeroPedidoCurto(
   return `#${String(num).padStart(3, "0")}`;
 }
 
+export function getSaldoAbertoItem(item: {
+  subtotal: number;
+  pago?: boolean;
+  valor_pago?: number | null;
+}): number {
+  const subtotal = Number(item.subtotal ?? 0);
+  if (item.pago) return 0;
+  const valorPago = Number(item.valor_pago ?? 0);
+  const saldo = Math.max(0, Number((subtotal - valorPago).toFixed(2)));
+  return saldo <= 0.01 ? 0 : saldo;
+}
+
+export function getValorPagoItem(item: {
+  subtotal: number;
+  pago?: boolean;
+  valor_pago?: number | null;
+}): number {
+  const subtotal = Number(item.subtotal ?? 0);
+  if (item.pago) return Math.max(Number(item.valor_pago ?? 0), subtotal);
+  return Math.max(0, Math.min(subtotal, Number(item.valor_pago ?? 0)));
+}
+
 export function sanitizeFirstName(rawName: string | null | undefined): string | null {
   if (!rawName) return null;
   const trimmed = rawName.trim().replace(/\s+/g, " ");
