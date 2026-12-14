@@ -24,13 +24,19 @@ export type DashboardPeriodKey = "hoje" | "7d" | "30d" | "custom";
 
 export interface DashboardKpis {
   faturamentoBruto: number;
+  comparativoPeriodoPercent: number | null;
+  consumoEmAbertoSalao: number;
   ticketMedioMesa: number;
+  totalSessoesAtendidas: number;
   mesasAtivasAgora: number;
+  totalMesasAtivas: number;
   tempoMedioGiroMinutos: number;
   taxaConversaoIaPercent: number;
   receitaIncrementalIa: number;
   totalPedidos: number;
   pedidosComIa: number;
+  totalCanceladoReais: number;
+  totalCancelamentos: number;
 }
 
 export interface VendaPorHoraPoint {
@@ -59,6 +65,7 @@ export interface CancelamentoAuditItem {
   mesaNumero: string;
   clienteNome: string | null;
   observacoes: string | null;
+  valorCancelado: number;
   createdAt: string;
 }
 
