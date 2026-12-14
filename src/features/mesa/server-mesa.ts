@@ -339,7 +339,10 @@ export interface CriarPedidoMesaInput extends MesaLookupParams {
 export async function criarPedidoMesaCore(
   input: CriarPedidoMesaInput
 ): Promise<
-  | { ok: true; data: { pedidoId: string; sessaoMesaId: string } }
+  | {
+      ok: true;
+      data: { pedidoId: string; sessaoMesaId: string; numeroPedidoDia: number };
+    }
   | { ok: false; statusCode: number; error: string }
 > {
   if (!Array.isArray(input.itens) || input.itens.length === 0) {
@@ -540,20 +543,59 @@ export async function criarPedidoMesaCore(
   const clienteNome = sanitizeFirstName(input.clienteNomeOpcional);
   const observacaoGeral = input.observacoes?.trim().slice(0, 250) || null;
 
-  const { data: pedido, error: pedidoError } = await admin
-    .from("pedidos")
-    .insert({
-      restaurante_id: mesa.restaurante_id,
-      sessao_mesa_id: sessaoAtiva.id,
-      mesa_id: mesa.id,
-      lancado_por_garcom_id: lancadoPorGarcomId,
-      cliente_nome_opcional: clienteNome,
-      status: "recebido",
-      valor_total: Number(totalPedido.toFixed(2)),
-      observacao_geral: observacaoGeral,
-    })
-    .select("id, created_at")
-    .single();
+  let numeroPedidoDiaGerado: number | null = null;
+  const { data: rpcNumero, error: rpcNumeroErr } = await admin.rpc(
+    "proximo_numero_pedido",
+    { p_restaurante_id: mesa.restaurante_id }
+  );
+  if (!rpcNumeroErr && typeof rpcNumero === "number" && rpcNumero > 0) {
+    numeroPedidoDiaGerado = rpcNumero;
+  }
+
+  let pedido: {
+    id: string;
+    created_at: string;
+    numero_sequencial?: number;
+    numero_pedido_dia?: number | null;
+  } | null = null;
+  let pedidoError: { message: string } | null = null;
+
+  if (numeroPedidoDiaGerado !== null) {
+    const res = await admin
+      .from("pedidos")
+      .insert({
+        restaurante_id: mesa.restaurante_id,
+        sessao_mesa_id: sessaoAtiva.id,
+        mesa_id: mesa.id,
+        lancado_por_garcom_id: lancadoPorGarcomId,
+        cliente_nome_opcional: clienteNome,
+        status: "recebido",
+        valor_total: Number(totalPedido.toFixed(2)),
+        observacao_geral: observacaoGeral,
+        numero_pedido_dia: numeroPedidoDiaGerado,
+      })
+      .select("id, created_at, numero_sequencial, numero_pedido_dia")
+      .single();
+    pedido = res.data;
+    pedidoError = res.error;
+  } else {
+    const res = await admin
+      .from("pedidos")
+      .insert({
+        restaurante_id: mesa.restaurante_id,
+        sessao_mesa_id: sessaoAtiva.id,
+        mesa_id: mesa.id,
+        lancado_por_garcom_id: lancadoPorGarcomId,
+        cliente_nome_opcional: clienteNome,
+        status: "recebido",
+        valor_total: Number(totalPedido.toFixed(2)),
+        observacao_geral: observacaoGeral,
+      })
+      .select("id, created_at, numero_sequencial")
+      .single();
+    pedido = res.data;
+    pedidoError = res.error;
+  }
 
   if (pedidoError || !pedido) {
     console.error("[CRIAR PEDIDO MESA ERROR]", pedidoError);
@@ -563,6 +605,12 @@ export async function criarPedidoMesaCore(
       error: "Não foi possível enviar seu pedido. Tente novamente.",
     };
   }
+
+  const numeroPedidoFinal =
+    pedido.numero_pedido_dia ??
+    numeroPedidoDiaGerado ??
+    pedido.numero_sequencial ??
+    1;
 
   const { error: itensError } = await admin.from("pedido_itens").insert(
     itensValidados.map((item) => ({
@@ -597,6 +645,7 @@ export async function criarPedidoMesaCore(
       status: "pendente" as const,
       payload_escpos: {
         mesa: mesa.numero_identificador,
+        numeroPedidoDia: numeroPedidoFinal,
         horario: pedido.created_at,
         clienteNome,
         setor,
@@ -616,6 +665,7 @@ export async function criarPedidoMesaCore(
     data: {
       pedidoId: pedido.id,
       sessaoMesaId: sessaoAtiva.id,
+      numeroPedidoDia: numeroPedidoFinal,
     },
   };
 }

@@ -8,6 +8,7 @@ export const ROUTE_ROLE_PERMISSIONS: Array<{
   { prefix: "/painel/admin", roles: ["owner", "gerente"] },
   { prefix: "/painel/dashboard", roles: ["owner", "gerente"] },
   { prefix: "/painel/caixa", roles: ["owner", "gerente", "caixa"] },
+  { prefix: "/painel/cozinha", roles: ["owner", "gerente", "garcom", "caixa"] },
   { prefix: "/painel/salao", roles: ["owner", "gerente", "garcom", "caixa"] },
   { prefix: "/painel", roles: ["owner", "gerente", "garcom", "caixa"] },
 ];

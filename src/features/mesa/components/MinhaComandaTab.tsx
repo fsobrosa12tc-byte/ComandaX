@@ -9,7 +9,7 @@ import {
   User,
   XCircle,
 } from "lucide-react";
-import { formatCurrencyBRL, formatMesaLabel } from "../format";
+import { formatCurrencyBRL, formatMesaLabel, formatNumeroPedido } from "../format";
 import type { PedidoComItens, StatusPedido } from "../types";
 
 interface MinhaComandaTabProps {
@@ -128,6 +128,12 @@ export function MinhaComandaTab({
               >
                 <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
                   <div className="flex items-center gap-2 text-xs text-slate-300">
+                    <span className="rounded-md border border-slate-700 bg-[#090E1A] px-2 py-0.5 text-[11px] font-semibold text-cyan-300">
+                      {formatNumeroPedido(
+                        pedido.numero_pedido_dia,
+                        pedido.numero_sequencial
+                      )}
+                    </span>
                     <User className="h-3.5 w-3.5 text-cyan-400" />
                     <span className="font-medium">
                       {pedido.cliente_nome_opcional || "Cliente da mesa"}

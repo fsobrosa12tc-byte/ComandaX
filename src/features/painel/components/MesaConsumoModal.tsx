@@ -12,7 +12,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatCurrencyBRL, formatMesaLabel } from "@/features/mesa/format";
+import {
+  formatCurrencyBRL,
+  formatMesaLabel,
+  formatNumeroPedido,
+} from "@/features/mesa/format";
 import type { ConsumoMesaDetalhe, StatusPedido } from "../types";
 
 interface MesaConsumoModalProps {
@@ -178,7 +182,10 @@ export function MesaConsumoModal({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-semibold text-white">
-                        Pedido #{pedido.numero_sequencial}
+                        {formatNumeroPedido(
+                          pedido.numero_pedido_dia,
+                          pedido.numero_sequencial
+                        )}
                       </span>
                       <span className="text-slate-400">
                         •{" "}

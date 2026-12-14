@@ -92,14 +92,41 @@ export function useMesaRealtime({
 
   const syncPedidosSessao = useCallback(
     async (sessaoId: string) => {
-      const { data: pedidosRows } = await supabase
+      let pedidosRows: Array<{
+        id: string;
+        numero_sequencial?: number;
+        numero_pedido_dia?: number | null;
+        restaurante_id: string;
+        sessao_mesa_id: string;
+        mesa_id: string;
+        cliente_nome_opcional: string | null;
+        status: PedidoComItens["status"];
+        observacao_geral: string | null;
+        created_at: string;
+      }> | null = null;
+
+      const withDiaRes = await supabase
         .from("pedidos")
         .select(
-          "id, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
+          "id, numero_sequencial, numero_pedido_dia, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
         )
         .eq("restaurante_id", restauranteId)
         .eq("sessao_mesa_id", sessaoId)
         .order("created_at", { ascending: false });
+
+      if (withDiaRes.error) {
+        const fallbackRes = await supabase
+          .from("pedidos")
+          .select(
+            "id, numero_sequencial, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
+          )
+          .eq("restaurante_id", restauranteId)
+          .eq("sessao_mesa_id", sessaoId)
+          .order("created_at", { ascending: false });
+        pedidosRows = fallbackRes.data;
+      } else {
+        pedidosRows = withDiaRes.data;
+      }
 
       if (!pedidosRows) return;
 

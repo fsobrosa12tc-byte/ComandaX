@@ -22,6 +22,8 @@ export type ModoFechamentoConta = ModoFechamento;
 export type MeioPagamento = "credito" | "debito" | "pix" | "dinheiro";
 export type MeioPagamentoCaixa = MeioPagamento;
 export type SetorImpressao = "cozinha" | "bar" | "copa";
+export type ModoOperacaoCozinha = "kanban" | "impressao" | "hibrido";
+export type FormatoImpressaoCozinha = "80mm" | "58mm" | "a4";
 export type StatusPedido =
   | "recebido"
   | "em_preparo"
@@ -59,6 +61,9 @@ export interface Database {
           terminal_impressao_token: string | null;
           endereco: string | null;
           cep: string | null;
+          sequencia_pedido_atual: number;
+          modo_operacao_cozinha: ModoOperacaoCozinha;
+          formato_impressao_cozinha: FormatoImpressaoCozinha;
           created_at: string;
           updated_at: string;
         };
@@ -80,6 +85,9 @@ export interface Database {
           terminal_impressao_token?: string | null;
           endereco?: string | null;
           cep?: string | null;
+          sequencia_pedido_atual?: number;
+          modo_operacao_cozinha?: ModoOperacaoCozinha;
+          formato_impressao_cozinha?: FormatoImpressaoCozinha;
           created_at?: string;
           updated_at?: string;
         };
@@ -101,6 +109,9 @@ export interface Database {
           terminal_impressao_token?: string | null;
           endereco?: string | null;
           cep?: string | null;
+          sequencia_pedido_atual?: number;
+          modo_operacao_cozinha?: ModoOperacaoCozinha;
+          formato_impressao_cozinha?: FormatoImpressaoCozinha;
           created_at?: string;
           updated_at?: string;
         };
@@ -499,6 +510,7 @@ export interface Database {
         Row: {
           id: string;
           numero_sequencial: number;
+          numero_pedido_dia: number | null;
           restaurante_id: string;
           sessao_mesa_id: string;
           mesa_id: string;
@@ -513,6 +525,7 @@ export interface Database {
         Insert: {
           id?: string;
           numero_sequencial?: number;
+          numero_pedido_dia?: number | null;
           restaurante_id: string;
           sessao_mesa_id: string;
           mesa_id: string;
@@ -527,6 +540,7 @@ export interface Database {
         Update: {
           id?: string;
           numero_sequencial?: number;
+          numero_pedido_dia?: number | null;
           restaurante_id?: string;
           sessao_mesa_id?: string;
           mesa_id?: string;
@@ -805,6 +819,12 @@ export interface Database {
           p_mesa_id?: string | null;
         };
         Returns: boolean;
+      };
+      proximo_numero_pedido: {
+        Args: {
+          p_restaurante_id: string;
+        };
+        Returns: number;
       };
     };
     Enums: {

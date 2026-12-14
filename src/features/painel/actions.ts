@@ -488,14 +488,38 @@ export async function carregarConsumoMesaAction(input: {
     return { ok: false, error: "Esta mesa não possui sessão ativa no momento." };
   }
 
-  const { data: pedidosRows } = await admin
+  let pedidosRows: Array<{
+    id: string;
+    numero_sequencial: number;
+    numero_pedido_dia?: number | null;
+    cliente_nome_opcional: string | null;
+    status: ConsumoPedidoDetalhe["status"];
+    observacao_geral: string | null;
+    created_at: string;
+  }> | null = null;
+
+  const pedidosWithDiaRes = await admin
     .from("pedidos")
     .select(
-      "id, numero_sequencial, cliente_nome_opcional, status, observacao_geral, created_at"
+      "id, numero_sequencial, numero_pedido_dia, cliente_nome_opcional, status, observacao_geral, created_at"
     )
     .eq("restaurante_id", mesa.restaurante_id)
     .eq("sessao_mesa_id", sessao.id)
     .order("created_at", { ascending: false });
+
+  if (pedidosWithDiaRes.error) {
+    const fallbackRes = await admin
+      .from("pedidos")
+      .select(
+        "id, numero_sequencial, cliente_nome_opcional, status, observacao_geral, created_at"
+      )
+      .eq("restaurante_id", mesa.restaurante_id)
+      .eq("sessao_mesa_id", sessao.id)
+      .order("created_at", { ascending: false });
+    pedidosRows = fallbackRes.data;
+  } else {
+    pedidosRows = pedidosWithDiaRes.data;
+  }
 
   const pedidoIds = (pedidosRows ?? []).map((p) => p.id);
   const itensPorPedido = new Map<string, ConsumoPedidoDetalhe["itens"]>();

@@ -5,6 +5,7 @@ import {
   BellRing,
   CheckCircle2,
   CreditCard,
+  Lock,
   QrCode,
   Receipt,
   Users,
@@ -25,6 +26,7 @@ import type {
   ModoFechamentoConta,
   SessaoOperacional,
 } from "../types";
+import { FechamentoExpedienteModal } from "./FechamentoExpedienteModal";
 
 const MEIOS_PAGAMENTO: Array<{
   id: MeioPagamentoCaixa;
@@ -71,6 +73,7 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
   const [meioPagamento, setMeioPagamento] =
     useState<MeioPagamentoCaixa>("pix");
   const [ajusteGerencialStr, setAjusteGerencialStr] = useState("0");
+  const [expedienteModalOpen, setExpedienteModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -319,12 +322,23 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
           </h1>
         </div>
 
-        <Link
-          href="/painel/salao"
-          className="inline-flex min-h-11 items-center rounded-xl border border-slate-800 bg-[#111827] px-4 text-xs font-semibold text-emerald-300 hover:border-emerald-500/50"
-        >
-          Ir para Salão
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setExpedienteModalOpen(true)}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/25"
+          >
+            <Lock className="h-4 w-4" />
+            <span>Encerrar Expediente & Fechar Caixa</span>
+          </button>
+
+          <Link
+            href="/painel/salao"
+            className="inline-flex min-h-11 items-center rounded-xl border border-slate-800 bg-[#111827] px-4 text-xs font-semibold text-emerald-300 hover:border-emerald-500/50"
+          >
+            Ir para Salão
+          </Link>
+        </div>
       </header>
 
       {feedback ? (
@@ -627,6 +641,16 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
             </footer>
           </div>
         </div>
+      ) : null}
+
+      {expedienteModalOpen ? (
+        <FechamentoExpedienteModal
+          onClose={() => setExpedienteModalOpen(false)}
+          onSuccessReset={(msg) => {
+            setFeedback(msg);
+            router.refresh();
+          }}
+        />
       ) : null}
     </main>
   );

@@ -88,6 +88,8 @@ export interface PedidoItemComProduto {
 
 export interface PedidoComItens {
   id: string;
+  numero_sequencial?: number;
+  numero_pedido_dia?: number | null;
   restaurante_id: string;
   sessao_mesa_id: string;
   mesa_id: string;

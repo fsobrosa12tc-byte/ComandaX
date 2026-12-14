@@ -119,6 +119,7 @@ export interface ConsumoPedidoItemDetalhe {
 export interface ConsumoPedidoDetalhe {
   id: string;
   numero_sequencial: number;
+  numero_pedido_dia?: number | null;
   cliente_nome_opcional: string | null;
   status: StatusPedido;
   observacao_geral: string | null;

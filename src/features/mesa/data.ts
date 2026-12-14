@@ -231,14 +231,41 @@ export async function loadMesaBootstrap(
   let pedidos: PedidoComItens[] = [];
 
   if (sessaoAtiva) {
-    const { data: pedidosRows } = await supabase
+    let pedidosRows: Array<{
+      id: string;
+      numero_sequencial: number;
+      numero_pedido_dia?: number | null;
+      restaurante_id: string;
+      sessao_mesa_id: string;
+      mesa_id: string;
+      cliente_nome_opcional: string | null;
+      status: PedidoComItens["status"];
+      observacao_geral: string | null;
+      created_at: string;
+    }> | null = null;
+
+    const withDiaRes = await supabase
       .from("pedidos")
       .select(
-        "id, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
+        "id, numero_sequencial, numero_pedido_dia, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
       )
       .eq("restaurante_id", restaurante.id)
       .eq("sessao_mesa_id", sessaoAtiva.id)
       .order("created_at", { ascending: false });
+
+    if (withDiaRes.error) {
+      const fallbackRes = await supabase
+        .from("pedidos")
+        .select(
+          "id, numero_sequencial, restaurante_id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, observacao_geral, created_at"
+        )
+        .eq("restaurante_id", restaurante.id)
+        .eq("sessao_mesa_id", sessaoAtiva.id)
+        .order("created_at", { ascending: false });
+      pedidosRows = fallbackRes.data;
+    } else {
+      pedidosRows = withDiaRes.data;
+    }
 
     const pedidoIds = (pedidosRows ?? []).map((p) => p.id);
     const itensPorPedido = new Map<string, PedidoItemComProduto[]>();

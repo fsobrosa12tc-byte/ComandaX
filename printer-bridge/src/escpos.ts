@@ -9,6 +9,7 @@ export interface EscPosTicketItem {
 
 export interface EscPosTicketPayload {
   mesa: string;
+  numeroPedidoDia?: number | null;
   horario?: string;
   clienteNome?: string | null;
   setor?: "cozinha" | "bar" | "copa";
@@ -93,6 +94,14 @@ export function formatEscPosTicket(
     CMD.DOUBLE_SIZE_ON,
     CMD.BOLD_ON,
     line(`MESA ${payload.mesa}`),
+    ...(typeof payload.numeroPedidoDia === "number" &&
+    payload.numeroPedidoDia > 0
+      ? [
+          line(
+            `#PEDIDO N ${String(payload.numeroPedidoDia).padStart(3, "0")}`
+          ),
+        ]
+      : []),
     CMD.DOUBLE_SIZE_OFF,
     CMD.BOLD_OFF,
     line(`HORARIO: ${horarioStr}`),

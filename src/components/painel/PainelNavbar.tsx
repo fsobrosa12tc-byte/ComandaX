@@ -4,6 +4,7 @@ import {
   BarChart3,
   ChefHat,
   Crown,
+  Flame,
   LogOut,
   QrCode,
   Receipt,
@@ -42,6 +43,12 @@ const NAV_LINKS: Array<{
     href: "/painel/salao",
     label: "Salão",
     icon: ChefHat,
+    roles: ["owner", "gerente", "garcom", "caixa"],
+  },
+  {
+    href: "/painel/cozinha",
+    label: "Cozinha",
+    icon: Flame,
     roles: ["owner", "gerente", "garcom", "caixa"],
   },
   {
