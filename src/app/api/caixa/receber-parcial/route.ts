@@ -5,7 +5,9 @@ import type { MeioPagamentoCaixa } from "@/types/database.types";
 interface ReceberParcialBody {
   mesaId?: string;
   sessaoMesaId?: string;
+  tipo?: "parcial_itens" | "parcial_valor";
   itensIds?: string[];
+  valorRecebido?: number;
   meioPagamento?: MeioPagamentoCaixa;
   pagadorNome?: string | null;
   encerrarSeZerar?: boolean;
@@ -21,12 +23,11 @@ const VALID_MEIOS: MeioPagamentoCaixa[] = [
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as ReceberParcialBody;
+    const tipo = body.tipo ?? "parcial_itens";
 
     if (
       !body.mesaId ||
       !body.sessaoMesaId ||
-      !Array.isArray(body.itensIds) ||
-      body.itensIds.length === 0 ||
       !body.meioPagamento ||
       !VALID_MEIOS.includes(body.meioPagamento)
     ) {
@@ -34,8 +35,30 @@ export async function POST(request: Request) {
         {
           ok: false,
           error:
-            "Informe mesa, sessão, itens e meio de pagamento válidos para recebimento.",
+            "Informe mesa, sessão e meio de pagamento válidos para recebimento.",
         },
+        { status: 400 }
+      );
+    }
+
+    if (
+      tipo === "parcial_itens" &&
+      (!Array.isArray(body.itensIds) || body.itensIds.length === 0)
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "Selecione ao menos 1 item para pagamento parcial." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      tipo === "parcial_valor" &&
+      (typeof body.valorRecebido !== "number" ||
+        !Number.isFinite(body.valorRecebido) ||
+        body.valorRecebido <= 0)
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "Informe o valor da cota para divisão igualitária." },
         { status: 400 }
       );
     }
@@ -43,7 +66,9 @@ export async function POST(request: Request) {
     const result = await receberParcialCaixaCore({
       mesaId: body.mesaId,
       sessaoMesaId: body.sessaoMesaId,
+      tipo,
       itensIds: body.itensIds,
+      valorRecebido: body.valorRecebido,
       meioPagamento: body.meioPagamento,
       pagadorNome: body.pagadorNome,
       encerrarSeZerar: body.encerrarSeZerar,

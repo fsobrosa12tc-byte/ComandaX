@@ -39,6 +39,7 @@ export async function GET(request: Request) {
         mesa: data.mesa,
         sessaoAtiva: data.sessaoAtiva,
         aberturaSolicitada: data.aberturaSolicitada,
+        totalPagoParcialValor: data.totalPagoParcialValor,
       },
       {
         status: 200,

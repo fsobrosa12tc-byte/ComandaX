@@ -40,6 +40,7 @@ interface UseMesaRealtimeParams {
   initialMesa: MesaPublica;
   initialSessao: SessaoMesaPublica | null;
   initialAberturaSolicitada: boolean;
+  initialTotalPagoParcialValor?: number;
   initialProdutos: ProdutoComAdicionais[];
   initialPedidos: PedidoComItens[];
   onSessaoEncerrada?: () => void;
@@ -50,6 +51,7 @@ export function useMesaRealtime({
   initialMesa,
   initialSessao,
   initialAberturaSolicitada,
+  initialTotalPagoParcialValor = 0,
   initialProdutos,
   initialPedidos,
   onSessaoEncerrada,
@@ -60,6 +62,9 @@ export function useMesaRealtime({
   );
   const [aberturaSolicitada, setAberturaSolicitada] = useState<boolean>(
     initialAberturaSolicitada
+  );
+  const [totalPagoParcialValor, setTotalPagoParcialValor] = useState<number>(
+    initialTotalPagoParcialValor
   );
   const [produtos, setProdutos] =
     useState<ProdutoComAdicionais[]>(initialProdutos);
@@ -232,11 +237,15 @@ export function useMesaRealtime({
         mesa?: MesaPublica;
         sessaoAtiva?: SessaoMesaPublica | null;
         aberturaSolicitada?: boolean;
+        totalPagoParcialValor?: number;
       };
 
       if (!payload.ok || !payload.mesa) return;
 
       const apiMesa = payload.mesa;
+      if (typeof payload.totalPagoParcialValor === "number") {
+        setTotalPagoParcialValor(payload.totalPagoParcialValor);
+      }
 
       if (
         (apiMesa.status === "ocupada" ||
@@ -285,6 +294,7 @@ export function useMesaRealtime({
         }
         setSessaoAtiva(null);
         setPedidos([]);
+        setTotalPagoParcialValor(0);
         setAberturaSolicitada(Boolean(payload.aberturaSolicitada));
 
         if (estavaAtiva) {
@@ -550,6 +560,7 @@ export function useMesaRealtime({
     sessaoAtiva,
     aberturaSolicitada,
     setAberturaSolicitada,
+    totalPagoParcialValor,
     produtos,
     pedidos,
     syncPedidosSessao,

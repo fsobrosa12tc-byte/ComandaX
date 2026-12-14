@@ -271,6 +271,7 @@ export async function obterStatusMesaCore(params: MesaLookupParams): Promise<{
   mesa: MesaPublica;
   sessaoAtiva: SessaoMesaPublica | null;
   aberturaSolicitada: boolean;
+  totalPagoParcialValor: number;
 } | null> {
   const mesa = await resolverMesaAtiva(params);
   if (!mesa) {
@@ -305,6 +306,24 @@ export async function obterStatusMesaCore(params: MesaLookupParams): Promise<{
     aberturaSolicitada = Boolean(chamadoAbertura);
   }
 
+  let totalPagoParcialValor = 0;
+  if (sessaoAtiva) {
+    const { data: pagValorRows, error: pagValorErr } = await admin
+      .from("pagamentos_sessao")
+      .select("valor_recebido")
+      .eq("restaurante_id", mesa.restaurante_id)
+      .eq("sessao_mesa_id", sessaoAtiva.id)
+      .eq("tipo", "parcial_valor");
+
+    if (!pagValorErr && pagValorRows) {
+      totalPagoParcialValor = Number(
+        pagValorRows
+          .reduce((acc, r) => acc + Number(r.valor_recebido ?? 0), 0)
+          .toFixed(2)
+      );
+    }
+  }
+
   return {
     mesa: {
       id: mesa.id,
@@ -316,6 +335,7 @@ export async function obterStatusMesaCore(params: MesaLookupParams): Promise<{
     },
     sessaoAtiva,
     aberturaSolicitada,
+    totalPagoParcialValor,
   };
 }
 

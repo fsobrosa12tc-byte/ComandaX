@@ -6,6 +6,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Json } from "@/types/database.types";
 import type {
   CaixaBootstrapData,
+  PagamentoSessaoResumo,
   PedidoResumoCaixa,
   SalaoBootstrapData,
   StaffContext,
@@ -238,18 +239,37 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
   );
 
   let pedidosAtivos: PedidoResumoCaixa[] = [];
+  let pagamentosSessao: PagamentoSessaoResumo[] = [];
 
   if (sessaoIds.length > 0) {
-    const { data: pedidosRows } = await supabase
-      .from("pedidos")
-      .select(
-        "id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, created_at"
-      )
-      .eq("restaurante_id", staff.restauranteId)
-      .in("sessao_mesa_id", sessaoIds)
-      .neq("status", "cancelado")
-      .order("created_at", { ascending: true });
+    const [pedidosRes, pagamentosRes] = await Promise.all([
+      supabase
+        .from("pedidos")
+        .select(
+          "id, sessao_mesa_id, mesa_id, cliente_nome_opcional, status, created_at"
+        )
+        .eq("restaurante_id", staff.restauranteId)
+        .in("sessao_mesa_id", sessaoIds)
+        .neq("status", "cancelado")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("pagamentos_sessao")
+        .select(
+          "id, sessao_mesa_id, tipo, meio_pagamento, valor_recebido, pagador_nome, created_at"
+        )
+        .eq("restaurante_id", staff.restauranteId)
+        .in("sessao_mesa_id", sessaoIds)
+        .order("created_at", { ascending: true }),
+    ]);
 
+    if (!pagamentosRes.error && pagamentosRes.data) {
+      pagamentosSessao = pagamentosRes.data.map((p) => ({
+        ...p,
+        valor_recebido: Number(p.valor_recebido ?? 0),
+      }));
+    }
+
+    const pedidosRows = pedidosRes.data;
     const pedidoIds = (pedidosRows ?? []).map((p) => p.id);
     const itensPorPedido = new Map<string, PedidoResumoCaixa["itens"]>();
 
@@ -263,6 +283,7 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
         preco_unitario: number;
         subtotal: number;
         observacao: string | null;
+        adicionais_selecionados?: Json;
         pago?: boolean;
         pago_em?: string | null;
         pagador_nome?: string | null;
@@ -271,7 +292,7 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
       const withPagoRes = await supabase
         .from("pedido_itens")
         .select(
-          "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, pago, pago_em, pagador_nome"
+          "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, adicionais_selecionados, pago, pago_em, pagador_nome"
         )
         .eq("restaurante_id", staff.restauranteId)
         .in("pedido_id", pedidoIds);
@@ -280,7 +301,7 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
         const fallbackRes = await supabase
           .from("pedido_itens")
           .select(
-            "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao"
+            "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, adicionais_selecionados"
           )
           .eq("restaurante_id", staff.restauranteId)
           .in("pedido_id", pedidoIds);
@@ -290,6 +311,17 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
       }
 
       for (const row of itensRows ?? []) {
+        const adicionaisRaw = Array.isArray(row.adicionais_selecionados)
+          ? row.adicionais_selecionados
+          : [];
+        const adicionais = adicionaisRaw
+          .filter(
+            (entry): entry is Record<string, Json> =>
+              Boolean(entry) && typeof entry === "object" && !Array.isArray(entry)
+          )
+          .map((entry) => (typeof entry.nome === "string" ? entry.nome : ""))
+          .filter(Boolean);
+
         const list = itensPorPedido.get(row.pedido_id) ?? [];
         list.push({
           id: row.id,
@@ -302,6 +334,7 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
           preco_unitario: Number(row.preco_unitario),
           subtotal: Number(row.subtotal),
           observacao: row.observacao,
+          adicionais,
           pago: Boolean(row.pago),
           pago_em: row.pago_em ?? null,
           pagador_nome: row.pagador_nome ?? null,
@@ -322,5 +355,6 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
     sessoesAtivas,
     chamadosFechamento: chamadosRes.data ?? [],
     pedidosAtivos,
+    pagamentosSessao,
   };
 }

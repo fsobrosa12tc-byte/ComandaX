@@ -130,6 +130,7 @@ export interface MesaBootstrapData {
   mesa: MesaPublica;
   sessaoAtiva: SessaoMesaPublica | null;
   aberturaSolicitada: boolean;
+  totalPagoParcialValor?: number;
   categorias: CategoriaPublica[];
   produtos: ProdutoComAdicionais[];
   pedidos: PedidoComItens[];

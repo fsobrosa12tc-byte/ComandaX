@@ -16,6 +16,7 @@ interface MinhaComandaTabProps {
   mesaNumero: string;
   pedidos: PedidoComItens[];
   subtotalAcumulado: number;
+  totalPagoPorValor?: number;
   fechamentoSolicitado: boolean;
   onAbrirFechamento: () => void;
 }
@@ -55,10 +56,11 @@ export function MinhaComandaTab({
   mesaNumero,
   pedidos,
   subtotalAcumulado,
+  totalPagoPorValor = 0,
   fechamentoSolicitado,
   onAbrirFechamento,
 }: MinhaComandaTabProps) {
-  const totalJaPago = pedidos
+  const totalPagoPorItens = pedidos
     .filter((p) => p.status !== "cancelado")
     .reduce(
       (acc, p) =>
@@ -68,6 +70,7 @@ export function MinhaComandaTab({
           .reduce((sum, i) => sum + i.subtotal, 0),
       0
     );
+  const totalJaPago = Number((totalPagoPorItens + totalPagoPorValor).toFixed(2));
 
   return (
     <div className="flex flex-col px-4 py-4">

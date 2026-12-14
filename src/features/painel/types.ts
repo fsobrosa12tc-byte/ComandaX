@@ -70,10 +70,21 @@ export interface PedidoResumoCaixa {
     preco_unitario: number;
     subtotal: number;
     observacao: string | null;
+    adicionais: string[];
     pago: boolean;
     pago_em?: string | null;
     pagador_nome?: string | null;
   }>;
+}
+
+export interface PagamentoSessaoResumo {
+  id: string;
+  sessao_mesa_id: string;
+  tipo: "parcial_itens" | "parcial_valor" | "integral";
+  meio_pagamento: MeioPagamentoCaixa;
+  valor_recebido: number;
+  pagador_nome: string | null;
+  created_at: string;
 }
 
 export interface FechamentoDetalheRealtime {
@@ -110,6 +121,7 @@ export interface CaixaBootstrapData {
   sessoesAtivas: SessaoOperacional[];
   chamadosFechamento: ChamadoOperacional[];
   pedidosAtivos: PedidoResumoCaixa[];
+  pagamentosSessao: PagamentoSessaoResumo[];
 }
 
 export interface ConsumoPedidoItemDetalhe {

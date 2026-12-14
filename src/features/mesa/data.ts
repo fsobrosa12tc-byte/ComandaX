@@ -230,7 +230,24 @@ export async function loadMesaBootstrap(
   const nomeProdutoPorId = new Map(produtos.map((p) => [p.id, p.nome]));
   let pedidos: PedidoComItens[] = [];
 
+  let totalPagoParcialValor = 0;
+
   if (sessaoAtiva) {
+    const { data: pagValorRows, error: pagValorErr } = await supabase
+      .from("pagamentos_sessao")
+      .select("valor_recebido")
+      .eq("restaurante_id", restaurante.id)
+      .eq("sessao_mesa_id", sessaoAtiva.id)
+      .eq("tipo", "parcial_valor");
+
+    if (!pagValorErr && pagValorRows) {
+      totalPagoParcialValor = Number(
+        pagValorRows
+          .reduce((acc, row) => acc + Number(row.valor_recebido ?? 0), 0)
+          .toFixed(2)
+      );
+    }
+
     let pedidosRows: Array<{
       id: string;
       numero_sequencial: number;
@@ -356,6 +373,7 @@ export async function loadMesaBootstrap(
         }
       : null,
     aberturaSolicitada,
+    totalPagoParcialValor,
     categorias,
     produtos,
     pedidos,

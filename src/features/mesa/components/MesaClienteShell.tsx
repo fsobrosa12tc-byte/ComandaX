@@ -70,6 +70,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     sessaoAtiva,
     aberturaSolicitada,
     setAberturaSolicitada,
+    totalPagoParcialValor,
     produtos,
     pedidos,
     syncPedidosSessao,
@@ -80,6 +81,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     initialMesa: initialData.mesa,
     initialSessao: initialData.sessaoAtiva,
     initialAberturaSolicitada: initialData.aberturaSolicitada,
+    initialTotalPagoParcialValor: initialData.totalPagoParcialValor ?? 0,
     initialProdutos: initialData.produtos,
     initialPedidos: initialData.pedidos,
     onSessaoEncerrada: handleSessaoEncerrada,
@@ -133,20 +135,22 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     }, 3500);
   };
 
-  const subtotalComanda = useMemo(
-    () =>
-      pedidos
-        .filter((p) => p.status !== "cancelado")
-        .reduce(
-          (acc, pedido) =>
-            acc +
-            pedido.itens
-              .filter((item) => !item.pago)
-              .reduce((sum, item) => sum + item.subtotal, 0),
-          0
-        ),
-    [pedidos]
-  );
+  const subtotalComanda = useMemo(() => {
+    const somaNaoPagos = pedidos
+      .filter((p) => p.status !== "cancelado")
+      .reduce(
+        (acc, pedido) =>
+          acc +
+          pedido.itens
+            .filter((item) => !item.pago)
+            .reduce((sum, item) => sum + item.subtotal, 0),
+        0
+      );
+    return Math.max(
+      0,
+      Number((somaNaoPagos - totalPagoParcialValor).toFixed(2))
+    );
+  }, [pedidos, totalPagoParcialValor]);
 
   const totalCarrinho = useMemo(
     () =>
@@ -443,6 +447,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
           mesaNumero={mesa.numero_identificador}
           pedidos={pedidos}
           subtotalAcumulado={subtotalComanda}
+          totalPagoPorValor={totalPagoParcialValor}
           fechamentoSolicitado={fechamentoSolicitado}
           onAbrirFechamento={() => setFechamentoOpen(true)}
         />
