@@ -9,6 +9,8 @@ import type {
 
 export interface AdminStaffContext {
   userId: string;
+  email: string | null;
+  isMaster: boolean;
   restauranteId: string;
   restauranteNome: string;
   restauranteSlug: string;

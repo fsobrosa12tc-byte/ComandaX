@@ -1,5 +1,7 @@
-import { isMasterAccount } from "@/lib/auth/master";
-import { hasPermission } from "@/lib/supabase/rbac";
+import {
+  hasPermission,
+  isMestre,
+} from "@/lib/rbac";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { RoleEquipe } from "@/types/database.types";
 import { computeDashboardKpis } from "./dashboard-kpis";
@@ -37,7 +39,7 @@ export async function getAdminStaffContext(
     .limit(1)
     .maybeSingle();
 
-  const master = isMasterAccount(user.email);
+  const master = isMestre(user.email);
 
   if (!master && (!vinculo || !hasPermission(vinculo.role, allowedRoles, user.email))) {
     return null;
@@ -71,6 +73,8 @@ export async function getAdminStaffContext(
 
   return {
     userId: user.id,
+    email: user.email ?? null,
+    isMaster: master,
     restauranteId: restaurante.id,
     restauranteNome: restaurante.nome,
     restauranteSlug: restaurante.slug,

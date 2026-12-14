@@ -30,6 +30,7 @@ interface MesaConsumoModalProps {
   onSolicitarFechamento: (mesaId: string, sessaoMesaId: string) => void;
   onFecharMesa: (mesaId: string, sessaoMesaId: string) => void;
   canCancelarSemConsumo?: boolean;
+  readOnlySalao?: boolean;
   onCancelarMesaVazia?: (mesaId: string, sessaoMesaId: string) => void;
 }
 
@@ -79,6 +80,7 @@ export function MesaConsumoModal({
   onSolicitarFechamento,
   onFecharMesa,
   canCancelarSemConsumo = false,
+  readOnlySalao = false,
   onCancelarMesaVazia,
 }: MesaConsumoModalProps) {
   const [confirmandoFechamento, setConfirmandoFechamento] = useState(false);
@@ -286,32 +288,36 @@ export function MesaConsumoModal({
               </span>
             </div>
 
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => onLancarPedido(detalhe.mesa.id)}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-400 disabled:opacity-50"
-            >
-              <Plus className="h-4 w-4" />
-              <span>+ Fazer Pedido para esta Mesa</span>
-            </button>
-
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            {!readOnlySalao ? (
               <button
                 type="button"
-                disabled={isSubmitting || isFechamento}
-                onClick={() =>
-                  onSolicitarFechamento(detalhe.mesa.id, detalhe.sessao.id)
-                }
-                className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-500/20 disabled:opacity-50"
+                disabled={isSubmitting}
+                onClick={() => onLancarPedido(detalhe.mesa.id)}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-400 disabled:opacity-50"
               >
-                <Receipt className="h-4 w-4" />
-                <span>
-                  {isFechamento
-                    ? "Fechamento já Enviado ao Caixa"
-                    : "Solicitar Fechamento / Enviar ao Caixa"}
-                </span>
+                <Plus className="h-4 w-4" />
+                <span>+ Fazer Pedido para esta Mesa</span>
               </button>
+            ) : null}
+
+            <div className={`grid gap-2.5 ${readOnlySalao ? "grid-cols-1" : "sm:grid-cols-2"}`}>
+              {!readOnlySalao ? (
+                <button
+                  type="button"
+                  disabled={isSubmitting || isFechamento}
+                  onClick={() =>
+                    onSolicitarFechamento(detalhe.mesa.id, detalhe.sessao.id)
+                  }
+                  className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-500/20 disabled:opacity-50"
+                >
+                  <Receipt className="h-4 w-4" />
+                  <span>
+                    {isFechamento
+                      ? "Fechamento já Enviado ao Caixa"
+                      : "Solicitar Fechamento / Enviar ao Caixa"}
+                  </span>
+                </button>
+              ) : null}
 
               <Link
                 href={`/painel/caixa?mesaId=${detalhe.mesa.id}`}
@@ -322,7 +328,7 @@ export function MesaConsumoModal({
               </Link>
             </div>
 
-            {canCancelarSemConsumo && semConsumo && onCancelarMesaVazia ? (
+            {!readOnlySalao && canCancelarSemConsumo && semConsumo && onCancelarMesaVazia ? (
               confirmandoCancelamento ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3">
                   <p className="text-xs font-medium text-rose-200">
@@ -362,43 +368,45 @@ export function MesaConsumoModal({
               )
             ) : null}
 
-            {confirmandoFechamento ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3">
-                <p className="text-xs font-medium text-rose-200">
-                  Encerrar esta sessão e liberar {formatMesaLabel(mesaNumero)} imediatamente para o próximo cliente?
-                </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => setConfirmandoFechamento(false)}
-                    className="rounded-lg border border-slate-700 bg-[#090E1A] px-3 py-1.5 text-xs font-semibold text-slate-300"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() =>
-                      onFecharMesa(detalhe.mesa.id, detalhe.sessao.id)
-                    }
-                    className="rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-60"
-                  >
-                    {isSubmitting ? "Liberando..." : "Confirmar Liberação"}
-                  </button>
+            {!readOnlySalao ? (
+              confirmandoFechamento ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-4 py-3">
+                  <p className="text-xs font-medium text-rose-200">
+                    Encerrar esta sessão e liberar {formatMesaLabel(mesaNumero)} imediatamente para o próximo cliente?
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => setConfirmandoFechamento(false)}
+                      className="rounded-lg border border-slate-700 bg-[#090E1A] px-3 py-1.5 text-xs font-semibold text-slate-300"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() =>
+                        onFecharMesa(detalhe.mesa.id, detalhe.sessao.id)
+                      }
+                      className="rounded-lg bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-400 disabled:opacity-60"
+                    >
+                      {isSubmitting ? "Liberando..." : "Confirmar Liberação"}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => setConfirmandoFechamento(true)}
-                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
-              >
-                <DoorOpen className="h-4 w-4" />
-                <span>Fechar Mesa (Liberar p/ Próximo Cliente)</span>
-              </button>
-            )}
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setConfirmandoFechamento(true)}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
+                >
+                  <DoorOpen className="h-4 w-4" />
+                  <span>Fechar Mesa (Liberar p/ Próximo Cliente)</span>
+                </button>
+              )
+            ) : null}
           </footer>
         ) : null}
       </div>

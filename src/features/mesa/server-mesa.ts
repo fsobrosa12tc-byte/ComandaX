@@ -2,6 +2,7 @@ import "server-only";
 
 import { getAuthenticatedStaffContext } from "@/features/painel/data";
 import { resolveEquipeUsuarioIdForRestaurante } from "@/features/painel/server-fechar-mesa";
+import { canOperateSalao } from "@/lib/rbac";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { Json, ModoFechamentoConta, SetorImpressao } from "@/types/database.types";
 import { sanitizeFirstName } from "./format";
@@ -466,6 +467,13 @@ export async function criarPedidoMesaCore(
         ok: false,
         statusCode: 403,
         error: "Acesso negado para lançar pedido neste restaurante.",
+      };
+    }
+    if (!canOperateSalao(staff.role, staff.email)) {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: "Perfil Caixa não pode lançar pedidos assistidos no salão.",
       };
     }
     lancadoPorGarcomId =

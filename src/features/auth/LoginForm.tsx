@@ -4,6 +4,11 @@ import { LogIn } from "lucide-react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import {
+  canAccessPainelRoute,
+  getDefaultRouteForRole,
+  isMestre,
+} from "@/lib/rbac";
 import { createClient } from "@/lib/supabase/client";
 
 function GoogleIcon() {
@@ -32,7 +37,7 @@ function GoogleIcon() {
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") || "/painel/dashboard";
+  const nextPath = searchParams.get("next");
   const authErrorParam = searchParams.get("error");
 
   const [email, setEmail] = useState("");
@@ -85,18 +90,28 @@ export function LoginForm() {
 
       const { data: vinculo } = await supabase
         .from("equipe_usuarios")
-        .select("restaurante_id")
+        .select("restaurante_id, role")
         .eq("user_id", data.user.id)
         .eq("ativo", true)
         .limit(1)
         .maybeSingle();
 
-      if (!vinculo) {
+      if (!vinculo && !isMestre(data.user.email)) {
         router.push("/onboarding");
       } else {
-        router.push(
-          nextPath.startsWith("/painel") ? nextPath : "/painel/dashboard"
+        const effectiveRole =
+          vinculo?.role ?? (isMestre(data.user.email) ? "owner" : null);
+        const defaultDest = getDefaultRouteForRole(
+          effectiveRole,
+          data.user.email
         );
+        const target =
+          nextPath &&
+          nextPath.startsWith("/painel") &&
+          canAccessPainelRoute(nextPath, effectiveRole, data.user.email)
+            ? nextPath
+            : defaultDest;
+        router.push(target);
       }
       router.refresh();
     } catch {

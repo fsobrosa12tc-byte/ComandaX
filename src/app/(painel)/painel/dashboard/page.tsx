@@ -1,7 +1,9 @@
-import { ShieldAlert } from "lucide-react";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { DashboardShell } from "@/features/admin/components/DashboardShell";
 import { loadDashboardData } from "@/features/admin/data";
+import { getAuthenticatedStaffContext } from "@/features/painel/data";
+import { getDefaultRouteForRole } from "@/lib/rbac";
 
 interface DashboardPageProps {
   searchParams: Promise<{ period?: string; from?: string; to?: string }>;
@@ -12,18 +14,11 @@ async function DashboardContent({ searchParams }: DashboardPageProps) {
   const data = await loadDashboardData(params);
 
   if (!data) {
-    return (
-      <section className="mx-auto max-w-lg rounded-2xl border border-slate-800 bg-[#111827] p-8 text-center">
-        <ShieldAlert className="mx-auto h-8 w-8 text-amber-400" />
-        <h1 className="mt-4 text-lg font-semibold text-white">
-          Acesso restrito a Owner e Gerente
-        </h1>
-        <p className="mt-2 text-sm text-slate-400">
-          Autentique-se com perfil de gestão em <code>equipe_usuarios</code>{" "}
-          para visualizar a Dashboard Executiva.
-        </p>
-      </section>
-    );
+    const staff = await getAuthenticatedStaffContext();
+    if (staff) {
+      redirect(getDefaultRouteForRole(staff.role, staff.email));
+    }
+    redirect("/login?next=/painel/dashboard");
   }
 
   return <DashboardShell data={data} />;

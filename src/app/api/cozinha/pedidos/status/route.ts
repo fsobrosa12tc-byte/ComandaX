@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getAuthenticatedStaffContext } from "@/features/painel/data";
+import { canAdvanceCozinhaStatus } from "@/lib/rbac";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { StatusPedido } from "@/types/database.types";
 
@@ -23,6 +24,17 @@ export async function PATCH(request: Request) {
       return NextResponse.json(
         { ok: false, error: "Sessão de staff não autenticada." },
         { status: 401 }
+      );
+    }
+
+    if (!canAdvanceCozinhaStatus(staff.role, staff.email)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Perfil Caixa atua apenas para visualização e impressão na Cozinha.",
+        },
+        { status: 403 }
       );
     }
 

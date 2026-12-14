@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { formatMesaLabel } from "@/features/mesa/format";
 import { getPublicAppOrigin } from "@/lib/app-url";
+import { canOperateCaixa, canOperateSalao } from "@/lib/rbac";
 import { createClient } from "@/lib/supabase/client";
 import {
   atenderChamadoAction,
@@ -96,11 +97,14 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
   const supabase = useMemo(() => createClient(), []);
   const { playAlert, volume, setVolume } = useAlertSound();
   const restauranteId = initialData.staff.restauranteId;
-  const canManageSalao =
-    initialData.staff.isMaster ||
-    initialData.staff.role === "garcom" ||
-    initialData.staff.role === "gerente" ||
-    initialData.staff.role === "owner";
+  const canManageSalao = canOperateSalao(
+    initialData.staff.role,
+    initialData.staff.email
+  );
+  const canGoCaixa = canOperateCaixa(
+    initialData.staff.role,
+    initialData.staff.email
+  );
 
   useEffect(() => {
     setMesas(initialData.mesas);
@@ -520,14 +524,23 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
             </button>
           </div>
 
-          <Link
-            href="/painel/caixa"
-            className="inline-flex min-h-11 items-center rounded-xl border border-slate-800 bg-[#111827] px-4 text-xs font-semibold text-cyan-300 hover:border-cyan-500/50"
-          >
-            Ir para Caixa
-          </Link>
+          {canGoCaixa ? (
+            <Link
+              href="/painel/caixa"
+              className="inline-flex min-h-11 items-center rounded-xl border border-slate-800 bg-[#111827] px-4 text-xs font-semibold text-cyan-300 hover:border-cyan-500/50"
+            >
+              Ir para Caixa
+            </Link>
+          ) : null}
         </div>
       </header>
+
+      {!canManageSalao ? (
+        <div className="rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-3 text-xs font-medium text-cyan-200">
+          Modo Visualização (Caixa): acompanhe a ocupação do salão e clique em
+          uma mesa aberta para consultar o consumo.
+        </div>
+      ) : null}
 
       {feedback ? (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-300">
@@ -641,18 +654,24 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                       </span>
                     )
                   ) : isAbertura ? (
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() =>
-                        handleLiberarMesa(chamado.mesa_id, chamado.id)
-                      }
-                      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
-                    >
-                      <DoorOpen className="h-4 w-4" />
-                      <span>Liberar Mesa Agora</span>
-                    </button>
-                  ) : (
+                    canManageSalao ? (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() =>
+                          handleLiberarMesa(chamado.mesa_id, chamado.id)
+                        }
+                        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
+                      >
+                        <DoorOpen className="h-4 w-4" />
+                        <span>Liberar Mesa Agora</span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-medium text-slate-300">
+                        Aguardando Garçom
+                      </span>
+                    )
+                  ) : canManageSalao ? (
                     <div className="flex flex-wrap items-center gap-2">
                       {mesa ? (
                         <button
@@ -675,6 +694,10 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                         <span>Atendido</span>
                       </button>
                     </div>
+                  ) : (
+                    <span className="text-[11px] font-medium text-slate-300">
+                      Chamado em aberto
+                    </span>
                   )}
                 </div>
               );
@@ -769,37 +792,39 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                 ) : null}
 
                 <div className="mt-4 flex flex-col gap-2">
-                  {mesa.status === "livre" ||
-                  mesa.status === "aguardando_abertura" ? (
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleLiberarMesa(mesa.id);
-                      }}
-                      className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
-                    >
-                      <DoorOpen className="h-3.5 w-3.5" />
-                      <span>
-                        {mesa.status === "aguardando_abertura"
-                          ? "Liberar Mesa Agora"
-                          : "Abrir Manualmente"}
-                      </span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setMesaAssistida(mesa);
-                      }}
-                      className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#090E1A] px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-500/50"
-                    >
-                      <UtensilsCrossed className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>Pedido Assistido</span>
-                    </button>
-                  )}
+                  {canManageSalao ? (
+                    mesa.status === "livre" ||
+                    mesa.status === "aguardando_abertura" ? (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleLiberarMesa(mesa.id);
+                        }}
+                        className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
+                      >
+                        <DoorOpen className="h-3.5 w-3.5" />
+                        <span>
+                          {mesa.status === "aguardando_abertura"
+                            ? "Liberar Mesa Agora"
+                            : "Abrir Manualmente"}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMesaAssistida(mesa);
+                        }}
+                        className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#090E1A] px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-500/50"
+                      >
+                        <UtensilsCrossed className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>Pedido Assistido</span>
+                      </button>
+                    )
+                  ) : null}
 
                   {canManageSalao &&
                   (mesa.status === "aguardando_abertura" ||
@@ -880,6 +905,7 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
           onSolicitarFechamento={handleSolicitarFechamentoModal}
           onFecharMesa={handleFecharMesaModal}
           canCancelarSemConsumo={canManageSalao}
+          readOnlySalao={!canManageSalao}
           onCancelarMesaVazia={handleCancelarMesaVazia}
         />
       ) : null}

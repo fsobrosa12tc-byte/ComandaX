@@ -1,6 +1,7 @@
 import { connection, NextResponse } from "next/server";
 import { computeDashboardKpis } from "@/features/admin/dashboard-kpis";
 import { getAdminStaffContext } from "@/features/admin/data";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
   await connection();
@@ -10,11 +11,23 @@ export async function GET(request: Request) {
   const to = searchParams.get("to") ?? undefined;
 
   try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { ok: false, error: "Sessão não autenticada." },
+        { status: 401 }
+      );
+    }
+
     const staff = await getAdminStaffContext(["owner", "gerente"]);
     if (!staff) {
       return NextResponse.json(
-        { ok: false, error: "Acesso restrito à gerência / owner." },
-        { status: 401 }
+        { ok: false, error: "Acesso restrito à gerência / Mestre." },
+        { status: 403 }
       );
     }
 

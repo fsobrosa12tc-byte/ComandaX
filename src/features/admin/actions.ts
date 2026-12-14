@@ -304,8 +304,20 @@ export async function vincularMembroEquipeAction(input: {
   const staff = await getAdminStaffContext(["owner", "gerente"]);
   if (!staff) return { ok: false, error: "Sem permissão administrativa." };
 
-  if (input.role === "owner" && staff.role !== "owner") {
-    return { ok: false, error: "Apenas o Owner pode atribuir papel de Owner." };
+  const { canManageEquipeMember } = await import("@/lib/rbac");
+  if (
+    !canManageEquipeMember({
+      actorRole: staff.role,
+      actorEmail: staff.email,
+      targetNewRole: input.role,
+      targetEmail: input.email,
+    })
+  ) {
+    return {
+      ok: false,
+      error:
+        "Permissão insuficiente: Gerentes só podem cadastrar colaboradores como Caixa ou Garçom.",
+    };
   }
 
   const supabase = await createServerSupabaseClient();
@@ -336,11 +348,35 @@ export async function atualizarRoleMembroAction(input: {
   const staff = await getAdminStaffContext(["owner", "gerente"]);
   if (!staff) return { ok: false, error: "Sem permissão administrativa." };
 
-  if (input.role === "owner" && staff.role !== "owner") {
-    return { ok: false, error: "Apenas o Owner pode promover para Owner." };
+  const supabase = await createServerSupabaseClient();
+  const { data: alvo } = await supabase
+    .from("equipe_usuarios")
+    .select("id, role, email")
+    .eq("id", input.membroId)
+    .eq("restaurante_id", staff.restauranteId)
+    .maybeSingle();
+
+  if (!alvo) {
+    return { ok: false, error: "Colaborador não encontrado." };
   }
 
-  const supabase = await createServerSupabaseClient();
+  const { canManageEquipeMember } = await import("@/lib/rbac");
+  if (
+    !canManageEquipeMember({
+      actorRole: staff.role,
+      actorEmail: staff.email,
+      targetCurrentRole: alvo.role,
+      targetNewRole: input.role,
+      targetEmail: alvo.email,
+    })
+  ) {
+    return {
+      ok: false,
+      error:
+        "Permissão insuficiente: Gerentes não podem editar o Mestre ou outros Gerentes, e só atribuem Caixa ou Garçom.",
+    };
+  }
+
   const { error } = await supabase
     .from("equipe_usuarios")
     .update({ role: input.role })
@@ -363,6 +399,33 @@ export async function toggleAtivoMembroAction(input: {
   if (!staff) return { ok: false, error: "Sem permissão administrativa." };
 
   const supabase = await createServerSupabaseClient();
+  const { data: alvo } = await supabase
+    .from("equipe_usuarios")
+    .select("id, role, email")
+    .eq("id", input.membroId)
+    .eq("restaurante_id", staff.restauranteId)
+    .maybeSingle();
+
+  if (!alvo) {
+    return { ok: false, error: "Colaborador não encontrado." };
+  }
+
+  const { canManageEquipeMember } = await import("@/lib/rbac");
+  if (
+    !canManageEquipeMember({
+      actorRole: staff.role,
+      actorEmail: staff.email,
+      targetCurrentRole: alvo.role,
+      targetEmail: alvo.email,
+    })
+  ) {
+    return {
+      ok: false,
+      error:
+        "Permissão insuficiente: Gerentes não podem desativar o Mestre, Owner ou outros Gerentes.",
+    };
+  }
+
   const { error } = await supabase
     .from("equipe_usuarios")
     .update({ ativo: input.ativo })

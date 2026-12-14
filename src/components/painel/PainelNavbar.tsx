@@ -2,6 +2,7 @@
 
 import {
   BarChart3,
+  Building2,
   ChefHat,
   Crown,
   Flame,
@@ -15,6 +16,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import {
+  canAccessPainelRoute,
+  canEditRestaurantProfile,
+  getDefaultRouteForRole,
+} from "@/lib/rbac";
 import { createClient } from "@/lib/supabase/client";
 import type { PlanoComandax, RoleEquipe } from "@/types/database.types";
 
@@ -31,49 +37,41 @@ const NAV_LINKS: Array<{
   href: string;
   label: string;
   icon: typeof BarChart3;
-  roles: RoleEquipe[];
 }> = [
   {
     href: "/painel/dashboard",
     label: "Dashboard",
     icon: BarChart3,
-    roles: ["owner", "gerente"],
   },
   {
     href: "/painel/salao",
     label: "Salão",
     icon: ChefHat,
-    roles: ["owner", "gerente", "garcom", "caixa"],
   },
   {
     href: "/painel/cozinha",
     label: "Cozinha",
     icon: Flame,
-    roles: ["owner", "gerente", "garcom", "caixa"],
   },
   {
     href: "/painel/caixa",
     label: "Caixa",
     icon: Receipt,
-    roles: ["owner", "gerente", "caixa"],
   },
   {
     href: "/painel/admin/cardapio",
     label: "Cardápio",
     icon: UtensilsCrossed,
-    roles: ["owner", "gerente"],
   },
   {
     href: "/painel/admin/mesas",
     label: "Mesas & QR",
     icon: QrCode,
-    roles: ["owner", "gerente"],
   },
   {
     href: "/painel/admin/equipe",
     label: "Equipe & Planos",
     icon: ShieldCheck,
-    roles: ["owner", "gerente"],
   },
 ];
 
@@ -89,8 +87,13 @@ export function PainelNavbar({
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
 
-  const visibleLinks = NAV_LINKS.filter(
-    (item) => isMaster || item.roles.includes(role)
+  const efetivoMestre = isMaster || canEditRestaurantProfile(userEmail);
+  const visibleLinks = NAV_LINKS.filter((item) =>
+    canAccessPainelRoute(item.href, role, efetivoMestre ? userEmail : null)
+  );
+  const homeHref = getDefaultRouteForRole(
+    role,
+    efetivoMestre ? userEmail : null
   );
 
   const handleSignOut = async () => {
@@ -109,7 +112,7 @@ export function PainelNavbar({
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         {/* Esquerda: Logo + ComandaX + Nome do Restaurante */}
         <Link
-          href={isMaster || role === "owner" || role === "gerente" ? "/painel/dashboard" : "/painel/salao"}
+          href={homeHref}
           className="flex min-w-0 items-center gap-2.5"
         >
           <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-slate-800 bg-[#111827] p-0.5">
@@ -154,6 +157,23 @@ export function PainelNavbar({
               </Link>
             );
           })}
+
+          {efetivoMestre ? (
+            <Link
+              href="/painel/perfil-restaurante"
+              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                pathname.startsWith("/painel/perfil-restaurante")
+                  ? "border-amber-400/70 bg-amber-500/20 text-amber-200"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-300 hover:border-amber-400/60"
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              <span>Editar Perfil</span>
+              <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-200">
+                Mestre
+              </span>
+            </Link>
+          ) : null}
         </nav>
 
         {/* Direita: Badge Plano/Master + Botão Sair Fixo */}

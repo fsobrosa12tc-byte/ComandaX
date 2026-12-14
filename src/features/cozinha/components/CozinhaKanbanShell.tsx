@@ -23,6 +23,10 @@ import {
   formatNumeroPedido,
 } from "@/features/mesa/format";
 import { useAlertSound } from "@/features/painel/hooks/use-alert-sound";
+import {
+  canAdvanceCozinhaStatus,
+  canConfigureCozinha,
+} from "@/lib/rbac";
 import { createClient } from "@/lib/supabase/client";
 import type {
   FormatoImpressaoCozinha,
@@ -139,6 +143,14 @@ export function CozinhaKanbanShell({ initialData }: CozinhaKanbanShellProps) {
   const { playAlert, volume, setVolume } = useAlertSound();
   const restauranteId = initialData.staff.restauranteId;
   const restauranteNome = initialData.staff.restauranteNome;
+  const canAdvanceStatus = canAdvanceCozinhaStatus(
+    initialData.staff.role,
+    initialData.staff.email
+  );
+  const canConfigure = canConfigureCozinha(
+    initialData.staff.role,
+    initialData.staff.email
+  );
 
   const seenPedidoIdsRef = useRef<Set<string>>(
     new Set(initialData.pedidos.map((p) => p.id))
@@ -420,23 +432,29 @@ export function CozinhaKanbanShell({ initialData }: CozinhaKanbanShellProps) {
           </div>
         </div>
 
-        {/* Centro: Seletor de Modelo Operacional */}
-        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-[#090E1A] p-1">
-          {MODOS_OPERACAO.map((modo) => (
-            <button
-              key={modo.id}
-              type="button"
-              onClick={() => void handleSaveConfig({ modoOperacao: modo.id })}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                modoOperacao === modo.id
-                  ? "bg-cyan-500 text-slate-950"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              {modo.label}
-            </button>
-          ))}
-        </div>
+        {/* Centro: Seletor de Modelo Operacional (apenas Gerente / Mestre) */}
+        {canConfigure ? (
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-[#090E1A] p-1">
+            {MODOS_OPERACAO.map((modo) => (
+              <button
+                key={modo.id}
+                type="button"
+                onClick={() => void handleSaveConfig({ modoOperacao: modo.id })}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  modoOperacao === modo.id
+                    ? "bg-cyan-500 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                {modo.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-slate-800 bg-[#090E1A] px-3 py-1.5 text-xs font-medium text-slate-300">
+            Modo: {MODOS_OPERACAO.find((m) => m.id === modoOperacao)?.label}
+          </div>
+        )}
 
         {/* Direita: Volume Alerta Sonoro + Configuração de Impressora */}
         <div className="flex flex-wrap items-center gap-2">
@@ -486,43 +504,45 @@ export function CozinhaKanbanShell({ initialData }: CozinhaKanbanShellProps) {
             </button>
           </div>
 
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setConfigOpen((v) => !v)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-800 bg-[#090E1A] px-3 text-xs font-semibold text-slate-200 hover:border-slate-700"
-            >
-              <Settings2 className="h-4 w-4 text-cyan-400" />
-              <span>Bobina: {formatoImpressao.toUpperCase()}</span>
-            </button>
+          {canConfigure ? (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setConfigOpen((v) => !v)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-800 bg-[#090E1A] px-3 text-xs font-semibold text-slate-200 hover:border-slate-700"
+              >
+                <Settings2 className="h-4 w-4 text-cyan-400" />
+                <span>Bobina: {formatoImpressao.toUpperCase()}</span>
+              </button>
 
-            {configOpen ? (
-              <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-slate-800 bg-[#111827] p-3 shadow-2xl">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Formato da Comanda
-                </p>
-                <div className="mt-2 grid grid-cols-3 gap-1.5">
-                  {FORMATOS_IMPRESSAO.map((fmt) => (
-                    <button
-                      key={fmt.id}
-                      type="button"
-                      onClick={() => {
-                        void handleSaveConfig({ formatoImpressao: fmt.id });
-                        setConfigOpen(false);
-                      }}
-                      className={`rounded-lg border py-1.5 text-xs font-semibold ${
-                        formatoImpressao === fmt.id
-                          ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
-                          : "border-slate-800 bg-[#090E1A] text-slate-300"
-                      }`}
-                    >
-                      {fmt.label}
-                    </button>
-                  ))}
+              {configOpen ? (
+                <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-slate-800 bg-[#111827] p-3 shadow-2xl">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Formato da Comanda
+                  </p>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    {FORMATOS_IMPRESSAO.map((fmt) => (
+                      <button
+                        key={fmt.id}
+                        type="button"
+                        onClick={() => {
+                          void handleSaveConfig({ formatoImpressao: fmt.id });
+                          setConfigOpen(false);
+                        }}
+                        className={`rounded-lg border py-1.5 text-xs font-semibold ${
+                          formatoImpressao === fmt.id
+                            ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
+                            : "border-slate-800 bg-[#090E1A] text-slate-300"
+                        }`}
+                      >
+                        {fmt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ) : null}
-          </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </header>
 
@@ -699,7 +719,7 @@ export function CozinhaKanbanShell({ initialData }: CozinhaKanbanShellProps) {
 
                         {/* Rodapé de Ação (1 Clique + Reimpressão) */}
                         <div className="mt-3 flex items-center gap-2 pt-1">
-                          {col.nextStatus && col.actionLabel ? (
+                          {canAdvanceStatus && col.nextStatus && col.actionLabel ? (
                             <button
                               type="button"
                               disabled={updatingPedidoId === pedido.id}
@@ -718,7 +738,7 @@ export function CozinhaKanbanShell({ initialData }: CozinhaKanbanShellProps) {
                             </button>
                           ) : (
                             <div className="flex min-h-9 flex-1 items-center justify-center rounded-xl border border-slate-800 bg-[#111827] text-[11px] font-medium text-slate-400">
-                              Concluído no turno
+                              {col.nextStatus ? "Visualização" : "Concluído no turno"}
                             </div>
                           )}
 

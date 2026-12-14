@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { canOperateSalao } from "@/lib/rbac";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type {
   Json,
@@ -40,6 +41,12 @@ export async function liberarMesaAction(input: {
   const staff = await getAuthenticatedStaffContext();
   if (!staff) {
     return { ok: false, error: "Sessão de staff não autenticada." };
+  }
+  if (!canOperateSalao(staff.role, staff.email)) {
+    return {
+      ok: false,
+      error: "Permissão insuficiente: perfil Caixa não pode abrir ou liberar mesas.",
+    };
   }
 
   const admin = createAdminSupabaseClient();
@@ -181,6 +188,12 @@ export async function atenderChamadoAction(input: {
   if (!staff) {
     return { ok: false, error: "Sessão de staff não autenticada." };
   }
+  if (!canOperateSalao(staff.role, staff.email)) {
+    return {
+      ok: false,
+      error: "Permissão insuficiente: perfil Caixa atua apenas em visualização no Salão.",
+    };
+  }
 
   const admin = createAdminSupabaseClient();
   const { data: chamado } = await admin
@@ -240,6 +253,12 @@ export async function lancarPedidoAssistidoAction(input: {
   const staff = await getAuthenticatedStaffContext();
   if (!staff) {
     return { ok: false, error: "Sessão de staff não autenticada." };
+  }
+  if (!canOperateSalao(staff.role, staff.email)) {
+    return {
+      ok: false,
+      error: "Permissão insuficiente para lançar pedido assistido no salão.",
+    };
   }
 
   if (!input.itens.length) {
@@ -602,6 +621,12 @@ export async function solicitarFechamentoPeloGarcomAction(input: {
   const staff = await getAuthenticatedStaffContext();
   if (!staff) {
     return { ok: false, error: "Sessão de staff não autenticada." };
+  }
+  if (!canOperateSalao(staff.role, staff.email)) {
+    return {
+      ok: false,
+      error: "Permissão insuficiente: perfil Caixa atua apenas em visualização no Salão.",
+    };
   }
 
   const admin = createAdminSupabaseClient();

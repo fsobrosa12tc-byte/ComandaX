@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getAuthenticatedStaffContext } from "@/features/painel/data";
+import { canConfigureCozinha } from "@/lib/rbac";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type {
   FormatoImpressaoCozinha,
@@ -22,6 +23,16 @@ export async function PATCH(request: Request) {
       return NextResponse.json(
         { ok: false, error: "Sessão de staff não autenticada." },
         { status: 401 }
+      );
+    }
+
+    if (!canConfigureCozinha(staff.role, staff.email)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Apenas Gerente ou Mestre podem alterar configurações da cozinha.",
+        },
+        { status: 403 }
       );
     }
 

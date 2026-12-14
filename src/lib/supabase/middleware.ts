@@ -1,7 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isMasterAccount } from "@/lib/auth/master";
-import { canAccessPainelRoute, getDefaultRouteForRole } from "./rbac";
+import {
+  canAccessPainelRoute,
+  getDefaultRouteForRole,
+  isMestre,
+} from "@/lib/rbac";
 import type { Database } from "./types";
 
 function isPlaceholderValue(value: string | undefined): boolean {
@@ -73,16 +76,16 @@ export async function updateSession(request: NextRequest) {
       .limit(1)
       .maybeSingle();
 
+    // Regra de topo: Conta Mestre tem acesso irrestrito a todas as rotas /painel/*
+    if (isMestre(user.email)) {
+      return response;
+    }
+
     // Usuário autenticado sem restaurante vinculado vai para /onboarding
     if (!vinculo) {
       const onboardingUrl = request.nextUrl.clone();
       onboardingUrl.pathname = "/onboarding";
       return NextResponse.redirect(onboardingUrl);
-    }
-
-    // Regra de topo: Conta Mestre tem acesso irrestrito a todas as rotas /painel/*
-    if (isMasterAccount(user.email)) {
-      return response;
     }
 
     if (!canAccessPainelRoute(pathname, vinculo.role, user.email)) {

@@ -11,6 +11,11 @@ import {
 import { useState, useTransition } from "react";
 import { formatCurrencyBRL } from "@/features/mesa/format";
 import {
+  canManageEquipeMember,
+  getAssignableRolesForActor,
+  isMestre,
+} from "@/lib/rbac";
+import {
   atualizarPlanoSaasAction,
   atualizarRoleMembroAction,
   toggleAtivoMembroAction,
@@ -53,7 +58,11 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const isOwner = initialData.staff.role === "owner";
+  const isOwner = initialData.staff.isMaster || initialData.staff.role === "owner";
+  const assignableRoles = getAssignableRolesForActor(
+    initialData.staff.role,
+    initialData.staff.email
+  );
 
   const handleVincular = () => {
     if (!novoUserId.trim() || !novoNome.trim() || !novoEmail.trim()) {
@@ -203,7 +212,7 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
               onChange={(e) => setNovoRole(e.target.value as RoleEquipe)}
               className="h-10 rounded-xl border border-slate-800 bg-[#090E1A] px-3 text-xs text-white"
             >
-              {ROLES.filter((r) => isOwner || r.value !== "owner").map((r) => (
+              {ROLES.filter((r) => assignableRoles.includes(r.value)).map((r) => (
                 <option key={r.value} value={r.value}>
                   {r.label}
                 </option>
@@ -221,7 +230,19 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
           </div>
 
           <div className="mt-4 space-y-2.5">
-            {membros.map((membro) => (
+            {membros.map((membro) => {
+              const podeGerenciarMembro = canManageEquipeMember({
+                actorRole: initialData.staff.role,
+                actorEmail: initialData.staff.email,
+                targetCurrentRole: membro.role,
+                targetEmail: membro.email,
+              });
+              const membroIsMestre = isMestre(membro.email);
+              const rolesParaMembro = podeGerenciarMembro
+                ? ROLES.filter((r) => assignableRoles.includes(r.value))
+                : ROLES;
+
+              return (
               <div
                 key={membro.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#090E1A] px-4 py-3 text-xs"
@@ -229,7 +250,14 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
                 <div className="flex items-center gap-2.5">
                   <ShieldCheck className="h-4 w-4 text-cyan-400" />
                   <div>
-                    <p className="font-semibold text-white">{membro.nome}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="font-semibold text-white">{membro.nome}</p>
+                      {membroIsMestre ? (
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          MESTRE
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="text-[11px] text-slate-400">
                       {membro.email} • {membro.ativo ? "Ativo" : "Desativado"}
                     </p>
@@ -239,24 +267,26 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
                 <div className="flex items-center gap-2">
                   <select
                     value={membro.role}
-                    disabled={isPending || (!isOwner && membro.role === "owner")}
+                    disabled={isPending || !podeGerenciarMembro}
                     onChange={(e) =>
                       handleChangeRole(membro.id, e.target.value as RoleEquipe)
                     }
-                    className="h-9 rounded-lg border border-slate-800 bg-[#111827] px-2.5 text-xs text-white"
+                    className="h-9 rounded-lg border border-slate-800 bg-[#111827] px-2.5 text-xs text-white disabled:opacity-50"
                   >
-                    {ROLES.filter((r) => isOwner || r.value !== "owner").map(
-                      (r) => (
-                        <option key={r.value} value={r.value}>
-                          {r.label}
-                        </option>
-                      )
-                    )}
+                    {rolesParaMembro.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        {r.label}
+                      </option>
+                    ))}
                   </select>
 
                   <button
                     type="button"
-                    disabled={isPending || membro.user_id === initialData.staff.userId}
+                    disabled={
+                      isPending ||
+                      !podeGerenciarMembro ||
+                      membro.user_id === initialData.staff.userId
+                    }
                     onClick={() => handleToggleAtivo(membro.id, membro.ativo)}
                     className={`h-9 rounded-lg border px-3 text-xs font-semibold disabled:opacity-40 ${
                       membro.ativo
@@ -268,7 +298,8 @@ export function EquipePlanosShell({ initialData }: EquipePlanosShellProps) {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
