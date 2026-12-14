@@ -3,8 +3,15 @@ import { Suspense } from "react";
 import { CaixaShell } from "@/features/painel/components/CaixaShell";
 import { loadCaixaBootstrap } from "@/features/painel/data";
 
-async function CaixaContent() {
-  const data = await loadCaixaBootstrap();
+interface PainelCaixaPageProps {
+  searchParams: Promise<{ mesaId?: string }>;
+}
+
+async function CaixaContent({ searchParams }: PainelCaixaPageProps) {
+  const [{ mesaId }, data] = await Promise.all([
+    searchParams,
+    loadCaixaBootstrap(),
+  ]);
 
   if (!data) {
     return (
@@ -21,10 +28,10 @@ async function CaixaContent() {
     );
   }
 
-  return <CaixaShell initialData={data} />;
+  return <CaixaShell initialData={data} initialMesaId={mesaId} />;
 }
 
-export default function PainelCaixaPage() {
+export default function PainelCaixaPage({ searchParams }: PainelCaixaPageProps) {
   return (
     <Suspense
       fallback={
@@ -34,7 +41,7 @@ export default function PainelCaixaPage() {
         </div>
       }
     >
-      <CaixaContent />
+      <CaixaContent searchParams={searchParams} />
     </Suspense>
   );
 }

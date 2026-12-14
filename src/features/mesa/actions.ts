@@ -1,5 +1,6 @@
 "use server";
 
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Json, ModoFechamentoConta } from "@/types/database.types";
 import { sanitizeFirstName } from "./format";
@@ -61,6 +62,16 @@ export async function solicitarAberturaMesaAction(
       ok: false,
       error: "Não foi possível solicitar abertura agora. Tente novamente.",
     };
+  }
+
+  if (mesa.status === "livre" && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const admin = createAdminSupabaseClient();
+    await admin
+      .from("mesas")
+      .update({ status: "aguardando_abertura" })
+      .eq("id", input.mesaId)
+      .eq("restaurante_id", input.restauranteId)
+      .eq("status", "livre");
   }
 
   return { ok: true, data: { chamadoId: chamado.id } };
@@ -330,6 +341,27 @@ export async function solicitarFechamentoMesaAction(
       ok: false,
       error: "Não foi possível notificar o caixa agora. Tente novamente.",
     };
+  }
+
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const admin = createAdminSupabaseClient();
+    await Promise.all([
+      admin
+        .from("mesas")
+        .update({ status: "fechamento_solicitado" })
+        .eq("id", input.mesaId)
+        .eq("restaurante_id", input.restauranteId)
+        .eq("status", "ocupada"),
+      admin
+        .from("sessoes_mesa")
+        .update({
+          modo_fechamento: input.modoFechamento,
+          qtd_pessoas_divisao: input.qtdPessoasDivisao ?? null,
+        })
+        .eq("id", input.sessaoMesaId)
+        .eq("restaurante_id", input.restauranteId)
+        .eq("status", "ativa"),
+    ]);
   }
 
   return { ok: true, data: { chamadoId: chamado.id } };

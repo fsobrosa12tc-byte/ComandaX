@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { formatCurrencyBRL } from "@/features/mesa/format";
 import { createClient } from "@/lib/supabase/client";
@@ -45,9 +46,11 @@ const MODO_LABEL: Record<ModoFechamentoConta, string> = {
 
 interface CaixaShellProps {
   initialData: CaixaBootstrapData;
+  initialMesaId?: string;
 }
 
-export function CaixaShell({ initialData }: CaixaShellProps) {
+export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
+  const router = useRouter();
   const [mesas, setMesas] = useState<MesaOperacional[]>(initialData.mesas);
   const [sessoes, setSessoes] = useState<SessaoOperacional[]>(
     initialData.sessoesAtivas
@@ -60,7 +63,12 @@ export function CaixaShell({ initialData }: CaixaShellProps) {
   >({});
 
   const [sessaoSelecionada, setSessaoSelecionada] =
-    useState<SessaoOperacional | null>(null);
+    useState<SessaoOperacional | null>(() =>
+      initialMesaId
+        ? initialData.sessoesAtivas.find((s) => s.mesa_id === initialMesaId) ??
+          null
+        : null
+    );
   const [meioPagamento, setMeioPagamento] =
     useState<MeioPagamentoCaixa>("pix");
   const [ajusteGerencialStr, setAjusteGerencialStr] = useState("0");
@@ -171,6 +179,18 @@ export function CaixaShell({ initialData }: CaixaShellProps) {
           }
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "pedido_itens",
+          filter: `restaurante_id=eq.${restauranteId}`,
+        },
+        () => {
+          router.refresh();
+        }
+      )
       .subscribe();
 
     const broadcastChannel = supabase
@@ -194,7 +214,7 @@ export function CaixaShell({ initialData }: CaixaShellProps) {
       void supabase.removeChannel(dbChannel);
       void supabase.removeChannel(broadcastChannel);
     };
-  }, [playAlert, restauranteId, supabase]);
+  }, [playAlert, restauranteId, router, supabase]);
 
   const getValorBaseSessao = (sessao: SessaoOperacional) => {
     const calculado = subtotalPorSessao.get(sessao.id);

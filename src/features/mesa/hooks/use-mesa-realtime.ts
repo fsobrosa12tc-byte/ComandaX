@@ -41,6 +41,7 @@ interface UseMesaRealtimeParams {
   initialAberturaSolicitada: boolean;
   initialProdutos: ProdutoComAdicionais[];
   initialPedidos: PedidoComItens[];
+  onSessaoEncerrada?: () => void;
 }
 
 export function useMesaRealtime({
@@ -50,6 +51,7 @@ export function useMesaRealtime({
   initialAberturaSolicitada,
   initialProdutos,
   initialPedidos,
+  onSessaoEncerrada,
 }: UseMesaRealtimeParams) {
   const [mesa, setMesa] = useState<MesaPublica>(initialMesa);
   const [sessaoAtiva, setSessaoAtiva] = useState<SessaoMesaPublica | null>(
@@ -63,9 +65,14 @@ export function useMesaRealtime({
   const [pedidos, setPedidos] = useState<PedidoComItens[]>(initialPedidos);
 
   const supabase = useMemo(() => createClient(), []);
+  const onSessaoEncerradaRef = useRef(onSessaoEncerrada);
   const produtosNomeMapRef = useRef<Map<string, string>>(
     new Map(initialProdutos.map((p) => [p.id, p.nome]))
   );
+
+  useEffect(() => {
+    onSessaoEncerradaRef.current = onSessaoEncerrada;
+  }, [onSessaoEncerrada]);
 
   useEffect(() => {
     produtosNomeMapRef.current = new Map(produtos.map((p) => [p.id, p.nome]));
@@ -184,10 +191,12 @@ export function useMesaRealtime({
           if (updated.status === "aguardando_abertura") {
             setAberturaSolicitada(true);
           }
-          if (updated.status === "livre") {
+          if (updated.status === "livre" || updated.sessao_atual_id === null) {
             setAberturaSolicitada(false);
             setSessaoAtiva(null);
             setPedidos([]);
+            onSessaoEncerradaRef.current?.();
+            return;
           }
           if (updated.sessao_atual_id) {
             void syncSessaoById(updated.sessao_atual_id);
@@ -211,9 +220,11 @@ export function useMesaRealtime({
               valor_total: Number(row.valor_total),
             });
             void syncPedidosSessao(row.id);
-          } else {
-            setSessaoAtiva((prev) => (prev?.id === row.id ? null : prev));
+          } else if (row.status === "encerrada") {
+            setSessaoAtiva(null);
             setPedidos([]);
+            setAberturaSolicitada(false);
+            onSessaoEncerradaRef.current?.();
           }
         }
       )

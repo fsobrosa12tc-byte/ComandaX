@@ -20,16 +20,20 @@ import { getPublicAppOrigin } from "@/lib/app-url";
 import { createClient } from "@/lib/supabase/client";
 import {
   atenderChamadoAction,
+  carregarConsumoMesaAction,
   lancarPedidoAssistidoAction,
   liberarMesaAction,
+  solicitarFechamentoPeloGarcomAction,
 } from "../actions";
 import { useAlertSound } from "../hooks/use-alert-sound";
 import type {
   ChamadoOperacional,
+  ConsumoMesaDetalhe,
   MesaOperacional,
   SalaoBootstrapData,
   StatusMesa,
 } from "../types";
+import { MesaConsumoModal } from "./MesaConsumoModal";
 
 const MESA_STATUS_STYLE: Record<
   StatusMesa,
@@ -71,6 +75,12 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
   const [mesaAssistida, setMesaAssistida] = useState<MesaOperacional | null>(
     null
   );
+  const [mesaConsumoAlvo, setMesaConsumoAlvo] =
+    useState<MesaOperacional | null>(null);
+  const [consumoDetalhe, setConsumoDetalhe] =
+    useState<ConsumoMesaDetalhe | null>(null);
+  const [consumoLoading, setConsumoLoading] = useState(false);
+  const [consumoError, setConsumoError] = useState<string | null>(null);
   const [itensAssistidos, setItensAssistidos] = useState<
     Record<string, number>
   >({});
@@ -234,6 +244,50 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
     });
   };
 
+  const handleAbrirConsumoMesa = (mesa: MesaOperacional) => {
+    setMesaConsumoAlvo(mesa);
+    setConsumoDetalhe(null);
+    setConsumoError(null);
+    setConsumoLoading(true);
+    void carregarConsumoMesaAction({ mesaId: mesa.id })
+      .then((res) => {
+        if (!res.ok || !res.data) {
+          setConsumoError(res.error ?? "Erro ao carregar consumo da mesa.");
+          return;
+        }
+        setConsumoDetalhe(res.data);
+      })
+      .finally(() => setConsumoLoading(false));
+  };
+
+  const handleSolicitarFechamentoModal = (
+    mesaId: string,
+    sessaoMesaId: string
+  ) => {
+    setErrorMessage(null);
+    startTransition(async () => {
+      const res = await solicitarFechamentoPeloGarcomAction({
+        mesaId,
+        sessaoMesaId,
+      });
+      if (!res.ok) {
+        setConsumoError(res.error ?? "Erro ao enviar fechamento ao caixa.");
+        return;
+      }
+      setMesas((prev) =>
+        prev.map((m) =>
+          m.id === mesaId ? { ...m, status: "fechamento_solicitado" } : m
+        )
+      );
+      setConsumoDetalhe((prev) =>
+        prev
+          ? { ...prev, mesa: { ...prev.mesa, status: "fechamento_solicitado" } }
+          : null
+      );
+      showFeedback("Solicitação de fechamento enviada ao Caixa!");
+    });
+  };
+
   const chamadosPrioritarios = useMemo(
     () =>
       chamados.filter(
@@ -389,12 +443,35 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {mesas.map((mesa) => {
             const style = MESA_STATUS_STYLE[mesa.status];
+            const isAberta =
+              mesa.status === "ocupada" ||
+              mesa.status === "fechamento_solicitado";
+
             return (
               <div
                 key={mesa.id}
-                className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${style.cardClass}`}
+                role={isAberta ? "button" : undefined}
+                tabIndex={isAberta ? 0 : undefined}
+                onClick={isAberta ? () => handleAbrirConsumoMesa(mesa) : undefined}
+                onKeyDown={
+                  isAberta
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleAbrirConsumoMesa(mesa);
+                        }
+                      }
+                    : undefined
+                }
+                className={`flex flex-col justify-between rounded-2xl border p-4 transition-all ${
+                  style.cardClass
+                } ${
+                  isAberta
+                    ? "cursor-pointer hover:border-emerald-400/70 hover:ring-1 hover:ring-cyan-500/30"
+                    : ""
+                }`}
               >
-                  <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="text-xs text-slate-400">Mesa</span>
                     <p className="text-xl font-bold text-white">
@@ -411,6 +488,7 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                       href={`${getPublicAppOrigin()}/${initialData.staff.restauranteSlug}/mesa/${mesa.qr_code_token}`}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300"
                     >
                       <span>Link Cliente</span>
@@ -419,13 +497,22 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                   </div>
                 </div>
 
+                {isAberta ? (
+                  <p className="mt-2.5 text-[11px] font-semibold text-cyan-300">
+                    Ver Consumo →
+                  </p>
+                ) : null}
+
                 <div className="mt-4 flex flex-col gap-2">
                   {mesa.status === "livre" ||
                   mesa.status === "aguardando_abertura" ? (
                     <button
                       type="button"
                       disabled={isPending}
-                      onClick={() => handleLiberarMesa(mesa.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleLiberarMesa(mesa.id);
+                      }}
                       className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-60"
                     >
                       <DoorOpen className="h-3.5 w-3.5" />
@@ -438,7 +525,10 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setMesaAssistida(mesa)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMesaAssistida(mesa);
+                      }}
                       className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#090E1A] px-3 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-500/50"
                     >
                       <UtensilsCrossed className="h-3.5 w-3.5 text-emerald-400" />
@@ -451,6 +541,23 @@ export function SalaoShell({ initialData }: SalaoShellProps) {
           })}
         </div>
       </section>
+
+      {/* Modal de Consumo da Mesa Aberta */}
+      {mesaConsumoAlvo ? (
+        <MesaConsumoModal
+          mesaNumero={mesaConsumoAlvo.numero_identificador}
+          loading={consumoLoading}
+          detalhe={consumoDetalhe}
+          errorMessage={consumoError}
+          isSubmitting={isPending}
+          onClose={() => {
+            setMesaConsumoAlvo(null);
+            setConsumoDetalhe(null);
+            setConsumoError(null);
+          }}
+          onSolicitarFechamento={handleSolicitarFechamentoModal}
+        />
+      ) : null}
 
       {/* Modal de Pedido Assistido */}
       {mesaAssistida ? (

@@ -8,7 +8,7 @@ import {
   ShoppingBag,
   UtensilsCrossed,
 } from "lucide-react";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import {
   chamarGarcomAction,
   enviarPedidoMesaAction,
@@ -39,6 +39,36 @@ interface MesaClienteShellProps {
 }
 
 export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
+  const [activeTab, setActiveTab] = useState<ActiveTab>("cardapio");
+  const [selectedProduto, setSelectedProduto] =
+    useState<ProdutoComAdicionais | null>(null);
+  const [carrinho, setCarrinho] = useState<ItemCarrinhoLocal[]>([]);
+  const [clienteNome, setClienteNome] = useState("");
+  const [fechamentoOpen, setFechamentoOpen] = useState(false);
+  const [fechamentoSolicitado, setFechamentoSolicitado] = useState(
+    initialData.mesa.status === "fechamento_solicitado"
+  );
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const cartStorageKey = `comandax_mesa_cart_${initialData.mesa.id}`;
+
+  const handleSessaoEncerrada = useCallback(() => {
+    setCarrinho([]);
+    setSelectedProduto(null);
+    setFechamentoOpen(false);
+    setFechamentoSolicitado(false);
+    setActiveTab("cardapio");
+    setClienteNome("");
+    try {
+      window.localStorage.removeItem(cartStorageKey);
+      window.localStorage.removeItem(STORAGE_NAME_KEY);
+    } catch {
+      // Ignore storage errors in private mode.
+    }
+  }, [cartStorageKey]);
+
   const {
     mesa,
     sessaoAtiva,
@@ -55,29 +85,36 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     initialAberturaSolicitada: initialData.aberturaSolicitada,
     initialProdutos: initialData.produtos,
     initialPedidos: initialData.pedidos,
+    onSessaoEncerrada: handleSessaoEncerrada,
   });
-
-  const [activeTab, setActiveTab] = useState<ActiveTab>("cardapio");
-  const [selectedProduto, setSelectedProduto] =
-    useState<ProdutoComAdicionais | null>(null);
-  const [carrinho, setCarrinho] = useState<ItemCarrinhoLocal[]>([]);
-  const [clienteNome, setClienteNome] = useState("");
-  const [fechamentoOpen, setFechamentoOpen] = useState(false);
-  const [fechamentoSolicitado, setFechamentoSolicitado] = useState(
-    initialData.mesa.status === "fechamento_solicitado"
-  );
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_NAME_KEY);
       if (saved) setClienteNome(saved);
+      const savedCart = window.localStorage.getItem(cartStorageKey);
+      if (savedCart && initialData.sessaoAtiva) {
+        const parsed = JSON.parse(savedCart) as ItemCarrinhoLocal[];
+        if (Array.isArray(parsed)) setCarrinho(parsed);
+      } else if (!initialData.sessaoAtiva) {
+        window.localStorage.removeItem(cartStorageKey);
+      }
     } catch {
       // Ignore storage access errors in private mode.
     }
-  }, []);
+  }, [cartStorageKey, initialData.sessaoAtiva]);
+
+  useEffect(() => {
+    try {
+      if (carrinho.length > 0) {
+        window.localStorage.setItem(cartStorageKey, JSON.stringify(carrinho));
+      } else {
+        window.localStorage.removeItem(cartStorageKey);
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [carrinho, cartStorageKey]);
 
   const handleClienteNomeChange = (nome: string) => {
     setClienteNome(nome);

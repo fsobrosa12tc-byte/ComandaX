@@ -100,6 +100,34 @@ export interface CaixaBootstrapData {
   pedidosAtivos: PedidoResumoCaixa[];
 }
 
+export interface ConsumoPedidoItemDetalhe {
+  id: string;
+  produto_id: string;
+  produto_nome: string;
+  quantidade: number;
+  preco_unitario: number;
+  subtotal: number;
+  adicionais: Array<{ nome: string; preco_adicional: number }>;
+  observacao: string | null;
+}
+
+export interface ConsumoPedidoDetalhe {
+  id: string;
+  numero_sequencial: number;
+  cliente_nome_opcional: string | null;
+  status: StatusPedido;
+  observacao_geral: string | null;
+  created_at: string;
+  itens: ConsumoPedidoItemDetalhe[];
+}
+
+export interface ConsumoMesaDetalhe {
+  mesa: MesaOperacional;
+  sessao: SessaoOperacional;
+  pedidos: ConsumoPedidoDetalhe[];
+  totalParcial: number;
+}
+
 export interface PainelActionResult<T = undefined> {
   ok: boolean;
   error?: string;

@@ -1,3 +1,4 @@
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Json } from "@/types/database.types";
 import type {
@@ -10,6 +11,9 @@ import type {
   PedidoItemComProduto,
   ProdutoComAdicionais,
 } from "./types";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function parseAdicionais(raw: Json): AdicionalSelecionado[] {
   if (!Array.isArray(raw)) return [];
@@ -45,17 +49,34 @@ export async function loadMesaBootstrap(
 ): Promise<MesaBootstrapData | null> {
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    (!process.env.SUPABASE_SERVICE_ROLE_KEY &&
+      !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
   ) {
     return null;
   }
 
-  const supabase = await createServerSupabaseClient();
+  let normalizedSlug = slug;
+  let normalizedToken = token;
+  try {
+    normalizedSlug = decodeURIComponent(slug).trim().toLowerCase();
+    normalizedToken = decodeURIComponent(token).trim();
+  } catch {
+    normalizedSlug = slug.trim().toLowerCase();
+    normalizedToken = token.trim();
+  }
+
+  if (!normalizedSlug || !normalizedToken) {
+    return null;
+  }
+
+  const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? createAdminSupabaseClient()
+    : await createServerSupabaseClient();
 
   const { data: restaurante, error: restError } = await supabase
     .from("restaurantes")
     .select("id, nome, slug, logo_url, ativo, ia_upsell_ativa")
-    .eq("slug", slug)
+    .eq("slug", normalizedSlug)
     .eq("ativo", true)
     .maybeSingle();
 
@@ -63,14 +84,30 @@ export async function loadMesaBootstrap(
     return null;
   }
 
-  const { data: mesa, error: mesaError } = await supabase
+  // Busca resiliente: primeiro por qr_code_token (mesa ativa), depois fallback por mesa.id se UUID
+  let { data: mesa, error: mesaError } = await supabase
     .from("mesas")
     .select(
-      "id, restaurante_id, numero_identificador, qr_code_token, status, sessao_atual_id"
+      "id, restaurante_id, numero_identificador, qr_code_token, status, sessao_atual_id, ativa"
     )
     .eq("restaurante_id", restaurante.id)
-    .eq("qr_code_token", token)
+    .eq("qr_code_token", normalizedToken)
+    .eq("ativa", true)
     .maybeSingle();
+
+  if (!mesa && UUID_REGEX.test(normalizedToken)) {
+    const fallbackRes = await supabase
+      .from("mesas")
+      .select(
+        "id, restaurante_id, numero_identificador, qr_code_token, status, sessao_atual_id, ativa"
+      )
+      .eq("restaurante_id", restaurante.id)
+      .eq("id", normalizedToken)
+      .eq("ativa", true)
+      .maybeSingle();
+    mesa = fallbackRes.data;
+    mesaError = fallbackRes.error;
+  }
 
   if (mesaError || !mesa) {
     return null;

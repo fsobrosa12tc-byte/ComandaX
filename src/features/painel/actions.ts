@@ -9,7 +9,11 @@ import type {
   SetorImpressao,
 } from "@/types/database.types";
 import { getAuthenticatedStaffContext } from "./data";
-import type { PainelActionResult } from "./types";
+import type {
+  ConsumoMesaDetalhe,
+  ConsumoPedidoDetalhe,
+  PainelActionResult,
+} from "./types";
 
 async function resolveEquipeUsuarioIdForRestaurante(
   userId: string,
@@ -502,7 +506,7 @@ export async function darBaixaCaixaAction(input: {
     };
   }
 
-  // Marca chamados pendentes da mesa como atendidos
+  // Marca todos os chamados pendentes da mesa/sessão como atendidos
   await admin
     .from("chamados_garcom")
     .update({
@@ -511,11 +515,204 @@ export async function darBaixaCaixaAction(input: {
       atendido_em: nowIso,
     })
     .eq("restaurante_id", mesa.restaurante_id)
-    .eq("mesa_id", mesa.id)
+    .or(`mesa_id.eq.${mesa.id},sessao_mesa_id.eq.${input.sessaoMesaId}`)
     .eq("status", "pendente");
 
   revalidatePath("/painel/caixa");
   revalidatePath("/painel/salao");
 
   return { ok: true, data: { valorFinal } };
+}
+
+export async function carregarConsumoMesaAction(input: {
+  mesaId: string;
+}): Promise<PainelActionResult<ConsumoMesaDetalhe>> {
+  const staff = await getAuthenticatedStaffContext();
+  if (!staff) {
+    return { ok: false, error: "Sessão de staff não autenticada." };
+  }
+
+  const admin = createAdminSupabaseClient();
+
+  const { data: mesa, error: mesaErr } = await admin
+    .from("mesas")
+    .select(
+      "id, restaurante_id, numero_identificador, qr_code_token, status, sessao_atual_id, updated_at"
+    )
+    .eq("id", input.mesaId)
+    .maybeSingle();
+
+  if (mesaErr || !mesa) {
+    return { ok: false, error: "Mesa não encontrada." };
+  }
+
+  if (!staff.isMaster && mesa.restaurante_id !== staff.restauranteId) {
+    return { ok: false, error: "Acesso negado à mesa." };
+  }
+
+  const { data: sessao } = mesa.sessao_atual_id
+    ? await admin
+        .from("sessoes_mesa")
+        .select(
+          "id, restaurante_id, mesa_id, aberta_em, status, modo_fechamento, qtd_pessoas_divisao, meio_pagamento_caixa, valor_total"
+        )
+        .eq("id", mesa.sessao_atual_id)
+        .eq("restaurante_id", mesa.restaurante_id)
+        .eq("status", "ativa")
+        .maybeSingle()
+    : await admin
+        .from("sessoes_mesa")
+        .select(
+          "id, restaurante_id, mesa_id, aberta_em, status, modo_fechamento, qtd_pessoas_divisao, meio_pagamento_caixa, valor_total"
+        )
+        .eq("mesa_id", mesa.id)
+        .eq("restaurante_id", mesa.restaurante_id)
+        .eq("status", "ativa")
+        .maybeSingle();
+
+  if (!sessao) {
+    return { ok: false, error: "Esta mesa não possui sessão ativa no momento." };
+  }
+
+  const { data: pedidosRows } = await admin
+    .from("pedidos")
+    .select(
+      "id, numero_sequencial, cliente_nome_opcional, status, observacao_geral, created_at"
+    )
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("sessao_mesa_id", sessao.id)
+    .order("created_at", { ascending: false });
+
+  const pedidoIds = (pedidosRows ?? []).map((p) => p.id);
+  const itensPorPedido = new Map<string, ConsumoPedidoDetalhe["itens"]>();
+
+  if (pedidoIds.length > 0) {
+    const { data: itensRows } = await admin
+      .from("pedido_itens")
+      .select(
+        "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, adicionais_selecionados, observacao"
+      )
+      .eq("restaurante_id", mesa.restaurante_id)
+      .in("pedido_id", pedidoIds)
+      .order("created_at", { ascending: true });
+
+    for (const row of itensRows ?? []) {
+      const adicionaisRaw = Array.isArray(row.adicionais_selecionados)
+        ? row.adicionais_selecionados
+        : [];
+      const adicionais = adicionaisRaw
+        .filter(
+          (entry): entry is Record<string, Json> =>
+            Boolean(entry) && typeof entry === "object" && !Array.isArray(entry)
+        )
+        .map((entry) => ({
+          nome: typeof entry.nome === "string" ? entry.nome : "",
+          preco_adicional:
+            typeof entry.preco_adicional === "number"
+              ? entry.preco_adicional
+              : typeof entry.preco_acrescimo === "number"
+                ? entry.preco_acrescimo
+                : 0,
+        }))
+        .filter((a) => Boolean(a.nome));
+
+      const list = itensPorPedido.get(row.pedido_id) ?? [];
+      list.push({
+        id: row.id,
+        produto_id: row.produto_id,
+        produto_nome: row.nome_produto_snapshot || "Item",
+        quantidade: row.quantidade,
+        preco_unitario: Number(row.preco_unitario),
+        subtotal: Number(row.subtotal),
+        adicionais,
+        observacao: row.observacao,
+      });
+      itensPorPedido.set(row.pedido_id, list);
+    }
+  }
+
+  const pedidos: ConsumoPedidoDetalhe[] = (pedidosRows ?? []).map((p) => ({
+    ...p,
+    itens: itensPorPedido.get(p.id) ?? [],
+  }));
+
+  const totalParcial = Number(
+    pedidos
+      .filter((p) => p.status !== "cancelado")
+      .reduce(
+        (acc, ped) => acc + ped.itens.reduce((sum, i) => sum + i.subtotal, 0),
+        0
+      )
+      .toFixed(2)
+  );
+
+  return {
+    ok: true,
+    data: {
+      mesa,
+      sessao: { ...sessao, valor_total: Number(sessao.valor_total) },
+      pedidos,
+      totalParcial,
+    },
+  };
+}
+
+export async function solicitarFechamentoPeloGarcomAction(input: {
+  mesaId: string;
+  sessaoMesaId: string;
+}): Promise<PainelActionResult> {
+  const staff = await getAuthenticatedStaffContext();
+  if (!staff) {
+    return { ok: false, error: "Sessão de staff não autenticada." };
+  }
+
+  const admin = createAdminSupabaseClient();
+
+  const { data: mesa } = await admin
+    .from("mesas")
+    .select("id, restaurante_id, status")
+    .eq("id", input.mesaId)
+    .maybeSingle();
+
+  if (!mesa) {
+    return { ok: false, error: "Mesa não encontrada." };
+  }
+
+  if (!staff.isMaster && mesa.restaurante_id !== staff.restauranteId) {
+    return { ok: false, error: "Acesso negado à mesa." };
+  }
+
+  const { data: existente } = await admin
+    .from("chamados_garcom")
+    .select("id")
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("mesa_id", mesa.id)
+    .eq("sessao_mesa_id", input.sessaoMesaId)
+    .eq("tipo", "fechamento_conta")
+    .eq("status", "pendente")
+    .limit(1)
+    .maybeSingle();
+
+  if (!existente) {
+    const { error: chamadoErr } = await admin.from("chamados_garcom").insert({
+      restaurante_id: mesa.restaurante_id,
+      mesa_id: mesa.id,
+      sessao_mesa_id: input.sessaoMesaId,
+      tipo: "fechamento_conta",
+      status: "pendente",
+    });
+    if (chamadoErr) {
+      return { ok: false, error: "Erro ao enviar solicitação ao caixa." };
+    }
+  }
+
+  await admin
+    .from("mesas")
+    .update({ status: "fechamento_solicitado" })
+    .eq("id", mesa.id)
+    .eq("restaurante_id", mesa.restaurante_id);
+
+  revalidatePath("/painel/salao");
+  revalidatePath("/painel/caixa");
+  return { ok: true };
 }

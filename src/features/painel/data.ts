@@ -1,4 +1,5 @@
 import { isMasterAccount } from "@/lib/auth/master";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
   CaixaBootstrapData,
@@ -72,7 +73,9 @@ export async function loadSalaoBootstrap(): Promise<SalaoBootstrapData | null> {
   const staff = await getAuthenticatedStaffContext();
   if (!staff) return null;
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? createAdminSupabaseClient()
+    : await createServerSupabaseClient();
 
   const [mesasRes, sessoesRes, chamadosRes, produtosRes] = await Promise.all([
     supabase
@@ -124,7 +127,9 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
   const staff = await getAuthenticatedStaffContext();
   if (!staff) return null;
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? createAdminSupabaseClient()
+    : await createServerSupabaseClient();
 
   const [mesasRes, sessoesRes, chamadosRes, produtosRes] = await Promise.all([
     supabase

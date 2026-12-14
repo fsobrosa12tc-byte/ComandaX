@@ -1,67 +1,105 @@
-import { Crown } from "lucide-react";
-import Image from "next/image";
-import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { PainelNavbar } from "@/components/painel/PainelNavbar";
 import { isMasterAccount } from "@/lib/auth/master";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { PlanoComandax, RoleEquipe } from "@/types/database.types";
 
-async function MasterAccountBadge() {
+async function PainelNavbarLoader() {
+  let restauranteNome = "Painel Operacional";
+  let userEmail: string | null = null;
+  let plano: PlanoComandax = "start";
+  let role: RoleEquipe = "garcom";
+  let isMaster = false;
+  let isAuthenticated = false;
+
   if (
-    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   ) {
-    return null;
-  }
+    try {
+      const supabase = await createServerSupabaseClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
-  try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+      if (user) {
+        isAuthenticated = true;
+        userEmail = user.email ?? null;
+        isMaster = isMasterAccount(user.email);
 
-    if (!isMasterAccount(user?.email)) {
-      return null;
+        const reader = process.env.SUPABASE_SERVICE_ROLE_KEY
+          ? createAdminSupabaseClient()
+          : supabase;
+
+        const { data: vinculo } = await reader
+          .from("equipe_usuarios")
+          .select("restaurante_id, role")
+          .eq("user_id", user.id)
+          .eq("ativo", true)
+          .limit(1)
+          .maybeSingle();
+
+        if (vinculo) {
+          role = vinculo.role;
+        }
+        if (isMaster) {
+          role = "owner";
+          plano = "enterprise";
+        }
+
+        let restauranteId = vinculo?.restaurante_id ?? null;
+        if (!restauranteId && isMaster) {
+          const { data: firstRest } = await reader
+            .from("restaurantes")
+            .select("id")
+            .eq("ativo", true)
+            .order("created_at", { ascending: true })
+            .limit(1)
+            .maybeSingle();
+          restauranteId = firstRest?.id ?? null;
+        }
+
+        if (restauranteId) {
+          const { data: rest } = await reader
+            .from("restaurantes")
+            .select("nome, plano")
+            .eq("id", restauranteId)
+            .maybeSingle();
+          if (rest) {
+            restauranteNome = rest.nome;
+            plano = isMaster ? "enterprise" : rest.plano;
+          }
+        }
+      }
+    } catch {
+      // Fallback silencioso para manter o layout operacional
     }
-
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-gradient-to-r from-emerald-500/15 via-cyan-500/15 to-amber-500/15 px-3 py-1 text-[11px] font-semibold tracking-wider text-emerald-300 shadow-xs">
-        <Crown className="h-3.5 w-3.5 text-amber-400" />
-        <span>CONTA MESTRE • ENTERPRISE AI</span>
-      </span>
-    );
-  } catch {
-    return null;
   }
+
+  return (
+    <PainelNavbar
+      restauranteNome={restauranteNome}
+      userEmail={userEmail}
+      plano={plano}
+      role={role}
+      isMaster={isMaster}
+      isAuthenticated={isAuthenticated}
+    />
+  );
 }
 
 export default function PainelLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-[#090E1A] text-slate-50">
-      <div className="mx-auto max-w-7xl px-6 py-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-4 print:hidden">
-          <Link href="/painel/dashboard" className="flex items-center gap-2.5">
-            <div className="relative h-8 w-8 overflow-hidden rounded-lg border border-slate-800 bg-[#111827] p-0.5">
-              <Image
-                src="/Logo.jpeg"
-                alt="Logo ComandaX"
-                fill
-                sizes="32px"
-                className="object-contain"
-                priority
-              />
-            </div>
-            <span className="text-sm font-semibold tracking-tight text-white">
-              ComandaX
-            </span>
-          </Link>
-
-          <Suspense fallback={null}>
-            <MasterAccountBadge />
-          </Suspense>
-        </div>
-
-        {children}
-      </div>
+      <Suspense
+        fallback={
+          <div className="h-16 border-b border-slate-800 bg-[#090E1A]/95" />
+        }
+      >
+        <PainelNavbarLoader />
+      </Suspense>
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</div>
     </div>
   );
 }
