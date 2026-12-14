@@ -10,10 +10,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import {
-  chamarGarcomAction,
-  solicitarFechamentoMesaAction,
-} from "../actions";
+import { chamarGarcomAction } from "../actions";
 import { formatCurrencyBRL } from "../format";
 import { useMesaRealtime } from "../hooks/use-mesa-realtime";
 import type {
@@ -89,6 +86,10 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
   });
 
   useEffect(() => {
+    setFechamentoSolicitado(mesa.status === "fechamento_solicitado");
+  }, [mesa.status]);
+
+  useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_NAME_KEY);
       if (saved) setClienteNome(saved);
@@ -138,7 +139,10 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
         .filter((p) => p.status !== "cancelado")
         .reduce(
           (acc, pedido) =>
-            acc + pedido.itens.reduce((sum, item) => sum + item.subtotal, 0),
+            acc +
+            pedido.itens
+              .filter((item) => !item.pago)
+              .reduce((sum, item) => sum + item.subtotal, 0),
           0
         ),
     [pedidos]
@@ -317,6 +321,7 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
   const handleConfirmarFechamento = (payload: {
     modoFechamento: ModoFechamentoConta;
     qtdPessoasDivisao?: number;
+    pagadorNome?: string;
     valorIndividualCalculado?: number;
     itensSelecionados?: Array<{
       pedidoItemId: string;
@@ -329,35 +334,65 @@ export function MesaClienteShell({ initialData }: MesaClienteShellProps) {
     setErrorMessage(null);
 
     startTransition(async () => {
-      const result = await solicitarFechamentoMesaAction({
-        restauranteId: initialData.restaurante.id,
-        mesaId: mesa.id,
-        sessaoMesaId: sessaoAtiva.id,
-        modoFechamento: payload.modoFechamento,
-        qtdPessoasDivisao: payload.qtdPessoasDivisao,
-      });
+      try {
+        const itensIds =
+          payload.itensSelecionados?.map((item) => item.pedidoItemId) ?? [];
 
-      if (!result.ok) {
-        setErrorMessage(result.error ?? "Erro ao solicitar fechamento.");
-        return;
+        const response = await fetch("/api/mesa/solicitar-fechamento", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            restauranteId: initialData.restaurante.id,
+            slug: initialData.restaurante.slug,
+            mesaId: mesa.id,
+            qrToken: mesa.qr_code_token,
+            modoFechamento: payload.modoFechamento,
+            qtdPessoasDivisao: payload.qtdPessoasDivisao,
+            pagadorNome: payload.pagadorNome ?? null,
+            itensIds,
+            valorSolicitado:
+              payload.valorIndividualCalculado ?? subtotalComanda,
+          }),
+        });
+
+        const resBody = (await response.json()) as {
+          ok?: boolean;
+          error?: string;
+        };
+
+        if (!response.ok || !resBody.ok) {
+          setErrorMessage(
+            resBody.error ?? "Erro ao solicitar fechamento no caixa."
+          );
+          return;
+        }
+
+        await broadcastFechamentoCaixa({
+          restauranteId: initialData.restaurante.id,
+          mesaId: mesa.id,
+          mesaNumero: mesa.numero_identificador,
+          sessaoMesaId: sessaoAtiva.id,
+          modoFechamento: payload.modoFechamento,
+          qtdPessoasDivisao: payload.qtdPessoasDivisao,
+          pagadorNome: payload.pagadorNome ?? null,
+          valorTotalMesa: subtotalComanda,
+          valorIndividualCalculado: payload.valorIndividualCalculado,
+          itensSelecionados: payload.itensSelecionados,
+          solicitadoEm: new Date().toISOString(),
+        });
+
+        setFechamentoSolicitado(true);
+        setFechamentoOpen(false);
+        showToast(
+          payload.modoFechamento === "por_itens"
+            ? "Caixa notificado com os itens selecionados! Você pode continuar na mesa."
+            : "Caixa notificado com a sua forma de divisão!"
+        );
+        await verificarStatusViaApi();
+      } catch {
+        setErrorMessage("Falha de conexão ao notificar o caixa.");
       }
-
-      await broadcastFechamentoCaixa({
-        restauranteId: initialData.restaurante.id,
-        mesaId: mesa.id,
-        mesaNumero: mesa.numero_identificador,
-        sessaoMesaId: sessaoAtiva.id,
-        modoFechamento: payload.modoFechamento,
-        qtdPessoasDivisao: payload.qtdPessoasDivisao,
-        valorTotalMesa: subtotalComanda,
-        valorIndividualCalculado: payload.valorIndividualCalculado,
-        itensSelecionados: payload.itensSelecionados,
-        solicitadoEm: new Date().toISOString(),
-      });
-
-      setFechamentoSolicitado(true);
-      setFechamentoOpen(false);
-      showToast("Caixa notificado com a sua forma de divisão!");
     });
   };
 

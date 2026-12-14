@@ -1,6 +1,7 @@
 import type {
   CategoriaPublica,
   ProdutoComAdicionais,
+  SolicitacaoFechamentoPayload,
 } from "@/features/mesa/types";
 import type {
   MeioPagamentoCaixa,
@@ -40,7 +41,9 @@ export type SessaoOperacional = Pick<
   | "qtd_pessoas_divisao"
   | "meio_pagamento_caixa"
   | "valor_total"
->;
+> & {
+  solicitacao_fechamento?: SolicitacaoFechamentoPayload | null;
+};
 
 export type ChamadoOperacional = Pick<
   Tables<"chamados_garcom">,
@@ -67,6 +70,9 @@ export interface PedidoResumoCaixa {
     preco_unitario: number;
     subtotal: number;
     observacao: string | null;
+    pago: boolean;
+    pago_em?: string | null;
+    pagador_nome?: string | null;
   }>;
 }
 
@@ -77,6 +83,7 @@ export interface FechamentoDetalheRealtime {
   sessaoMesaId: string;
   modoFechamento: ModoFechamentoConta;
   qtdPessoasDivisao?: number;
+  pagadorNome?: string | null;
   valorTotalMesa: number;
   valorIndividualCalculado?: number;
   itensSelecionados?: Array<{

@@ -708,14 +708,21 @@ export async function chamarGarcomCore(params: {
 }
 
 export async function solicitarFechamentoMesaCore(params: {
-  restauranteId: string;
-  mesaId: string;
+  restauranteId?: string | null;
+  slug?: string | null;
+  mesaId?: string | null;
+  qrToken?: string | null;
   modoFechamento: ModoFechamentoConta;
   qtdPessoasDivisao?: number;
+  itensIds?: string[];
+  valorSolicitado?: number;
+  pagadorNome?: string | null;
 }): Promise<{ ok: true; chamadoId: string } | { ok: false; error: string }> {
   const mesa = await resolverMesaAtiva({
     mesaId: params.mesaId,
+    qrToken: params.qrToken,
     restauranteId: params.restauranteId,
+    slug: params.slug,
   });
   if (!mesa) {
     return { ok: false, error: "Mesa não encontrada." };
@@ -746,23 +753,48 @@ export async function solicitarFechamentoMesaCore(params: {
     };
   }
 
-  await Promise.all([
-    admin
-      .from("mesas")
-      .update({ status: "fechamento_solicitado" })
-      .eq("id", mesa.id)
-      .eq("restaurante_id", mesa.restaurante_id)
-      .eq("status", "ocupada"),
-    admin
+  const pagadorNomeLimpo = sanitizeFirstName(params.pagadorNome);
+  const solicitacaoJson = {
+    modo: params.modoFechamento,
+    itens_ids: Array.isArray(params.itensIds) ? params.itensIds : [],
+    valor_solicitado: Number((params.valorSolicitado ?? 0).toFixed(2)),
+    pagador_nome: pagadorNomeLimpo,
+    qtd_pessoas: params.qtdPessoasDivisao ?? undefined,
+    solicitado_em: new Date().toISOString(),
+  };
+
+  await admin
+    .from("mesas")
+    .update({ status: "fechamento_solicitado" })
+    .eq("id", mesa.id)
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("status", "ocupada");
+
+  const { error: sessaoUpdateErr } = await admin
+    .from("sessoes_mesa")
+    .update({
+      modo_fechamento: params.modoFechamento,
+      qtd_pessoas_divisao: params.qtdPessoasDivisao ?? null,
+      itens_selecionados_fechamento: solicitacaoJson as unknown as Json,
+      solicitacao_fechamento: solicitacaoJson as unknown as Json,
+    })
+    .eq("id", sessaoAtiva.id)
+    .eq("restaurante_id", mesa.restaurante_id)
+    .eq("status", "ativa");
+
+  if (sessaoUpdateErr) {
+    // Fallback caso a migration 004 (coluna solicitacao_fechamento) ainda não tenha sido aplicada.
+    await admin
       .from("sessoes_mesa")
       .update({
         modo_fechamento: params.modoFechamento,
         qtd_pessoas_divisao: params.qtdPessoasDivisao ?? null,
+        itens_selecionados_fechamento: solicitacaoJson as unknown as Json,
       })
       .eq("id", sessaoAtiva.id)
       .eq("restaurante_id", mesa.restaurante_id)
-      .eq("status", "ativa"),
-  ]);
+      .eq("status", "ativa");
+  }
 
   return { ok: true, chamadoId: chamado.id };
 }

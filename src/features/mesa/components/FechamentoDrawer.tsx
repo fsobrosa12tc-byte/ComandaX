@@ -14,6 +14,7 @@ interface FechamentoDrawerProps {
   onConfirm: (payload: {
     modoFechamento: ModoFechamentoConta;
     qtdPessoasDivisao?: number;
+    pagadorNome?: string;
     valorIndividualCalculado?: number;
     itensSelecionados?: Array<{
       pedidoItemId: string;
@@ -34,6 +35,7 @@ export function FechamentoDrawer({
 }: FechamentoDrawerProps) {
   const [modo, setModo] = useState<ModoFechamentoConta>("integral");
   const [qtdPessoas, setQtdPessoas] = useState(2);
+  const [pagadorNome, setPagadorNome] = useState("");
   const [selecaoItens, setSelecaoItens] = useState<Record<string, number>>({});
 
   const itensConsumidos = useMemo(
@@ -41,10 +43,12 @@ export function FechamentoDrawer({
       pedidos
         .filter((p) => p.status !== "cancelado")
         .flatMap((pedido) =>
-          pedido.itens.map((item) => ({
-            ...item,
-            clienteNome: pedido.cliente_nome_opcional,
-          }))
+          pedido.itens
+            .filter((item) => !item.pago)
+            .map((item) => ({
+              ...item,
+              clienteNome: pedido.cliente_nome_opcional,
+            }))
         ),
     [pedidos]
   );
@@ -118,6 +122,7 @@ export function FechamentoDrawer({
 
     onConfirm({
       modoFechamento: "por_itens",
+      pagadorNome: pagadorNome.trim() || undefined,
       valorIndividualCalculado: resumoPorItens.subtotalIndividual,
       itensSelecionados: resumoPorItens.selecionados,
     });
@@ -250,9 +255,32 @@ export function FechamentoDrawer({
           {modo === "por_itens" ? (
             <div className="space-y-2.5">
               <p className="text-xs text-slate-400">
-                Marque os itens que você consumiu. Para itens compartilhados,
-                escolha a fração de divisão.
+                Selecione apenas os itens em aberto que você vai pagar agora. Os demais permanecerão abertos na mesa.
               </p>
+
+              <div>
+                <label
+                  htmlFor="pagador-nome-itens"
+                  className="block text-[11px] font-medium text-slate-300"
+                >
+                  Nome de quem vai pagar no caixa (opcional)
+                </label>
+                <input
+                  id="pagador-nome-itens"
+                  type="text"
+                  maxLength={60}
+                  value={pagadorNome}
+                  onChange={(e) => setPagadorNome(e.target.value)}
+                  placeholder="Ex: João"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-800 bg-[#111827] px-3 text-xs text-white placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+
+              {itensConsumidos.length === 0 ? (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center text-xs text-emerald-300">
+                  Todos os itens desta comanda já foram marcados como pagos!
+                </div>
+              ) : null}
 
               {itensConsumidos.map((item) => {
                 const fracao = selecaoItens[item.id];
@@ -349,7 +377,9 @@ export function FechamentoDrawer({
             <span>
               {isSubmitting
                 ? "Notificando o caixa..."
-                : "Avisar Caixa e Solicitar Fechamento"}
+                : modo === "por_itens"
+                  ? "Solicitar Pagamento Destes Itens no Caixa"
+                  : "Avisar Caixa e Solicitar Fechamento"}
             </span>
           </button>
         </footer>

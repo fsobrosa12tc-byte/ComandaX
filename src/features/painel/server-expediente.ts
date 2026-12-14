@@ -37,25 +37,31 @@ export async function carregarResumoExpedienteCore(
     sequenciaAtual = Number(restRes.data.sequencia_pedido_atual ?? 0);
   }
 
-  const [abertasRes, encerradasRes, pedidosTurnoRes] = await Promise.all([
-    admin
-      .from("sessoes_mesa")
-      .select("id", { count: "exact", head: true })
-      .eq("restaurante_id", staff.restauranteId)
-      .eq("status", "ativa"),
-    admin
-      .from("sessoes_mesa")
-      .select("id, meio_pagamento_caixa, valor_total, encerrada_em")
-      .eq("restaurante_id", staff.restauranteId)
-      .eq("status", "encerrada")
-      .gte("encerrada_em", janelaInicioIso),
-    admin
-      .from("pedidos")
-      .select("id", { count: "exact", head: true })
-      .eq("restaurante_id", staff.restauranteId)
-      .neq("status", "cancelado")
-      .gte("created_at", janelaInicioIso),
-  ]);
+  const [abertasRes, encerradasRes, pedidosTurnoRes, pagamentosRes] =
+    await Promise.all([
+      admin
+        .from("sessoes_mesa")
+        .select("id", { count: "exact", head: true })
+        .eq("restaurante_id", staff.restauranteId)
+        .eq("status", "ativa"),
+      admin
+        .from("sessoes_mesa")
+        .select("id, meio_pagamento_caixa, valor_total, encerrada_em")
+        .eq("restaurante_id", staff.restauranteId)
+        .eq("status", "encerrada")
+        .gte("encerrada_em", janelaInicioIso),
+      admin
+        .from("pedidos")
+        .select("id", { count: "exact", head: true })
+        .eq("restaurante_id", staff.restauranteId)
+        .neq("status", "cancelado")
+        .gte("created_at", janelaInicioIso),
+      admin
+        .from("pagamentos_sessao")
+        .select("sessao_mesa_id, meio_pagamento, valor_recebido")
+        .eq("restaurante_id", staff.restauranteId)
+        .gte("created_at", janelaInicioIso),
+    ]);
 
   const porMeioPagamento: Record<MeioPagamentoCaixa | "nao_informado", number> = {
     credito: 0,
@@ -66,9 +72,23 @@ export async function carregarResumoExpedienteCore(
   };
 
   let faturamentoTotal = 0;
+  const sessoesComPagamentoRegistrado = new Set<string>();
+
+  if (!pagamentosRes.error && pagamentosRes.data) {
+    for (const pag of pagamentosRes.data) {
+      const val = Number(pag.valor_recebido ?? 0);
+      faturamentoTotal += val;
+      sessoesComPagamentoRegistrado.add(pag.sessao_mesa_id);
+      porMeioPagamento[pag.meio_pagamento] += val;
+    }
+  }
+
   const encerradas = encerradasRes.data ?? [];
 
   for (const sessao of encerradas) {
+    if (sessoesComPagamentoRegistrado.has(sessao.id)) {
+      continue;
+    }
     const val = Number(sessao.valor_total ?? 0);
     faturamentoTotal += val;
     const meio = sessao.meio_pagamento_caixa;

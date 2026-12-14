@@ -1,7 +1,9 @@
 import { loadCardapioRestaurante } from "@/features/mesa/data";
+import type { SolicitacaoFechamentoPayload } from "@/features/mesa/types";
 import { isMasterAccount } from "@/lib/auth/master";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { Json } from "@/types/database.types";
 import type {
   CaixaBootstrapData,
   PedidoResumoCaixa,
@@ -117,6 +119,34 @@ export async function loadSalaoBootstrap(): Promise<SalaoBootstrapData | null> {
   };
 }
 
+function parseSolicitacaoFechamento(
+  raw: Json | null | undefined
+): SolicitacaoFechamentoPayload | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, Json | undefined>;
+  const modo = obj.modo;
+  if (modo !== "integral" && modo !== "igualitario" && modo !== "por_itens") {
+    return null;
+  }
+  const itensIds = Array.isArray(obj.itens_ids)
+    ? obj.itens_ids.filter((id): id is string => typeof id === "string")
+    : [];
+  return {
+    modo,
+    itens_ids: itensIds,
+    valor_solicitado:
+      typeof obj.valor_solicitado === "number" ? obj.valor_solicitado : 0,
+    pagador_nome:
+      typeof obj.pagador_nome === "string" ? obj.pagador_nome : null,
+    qtd_pessoas:
+      typeof obj.qtd_pessoas === "number" ? obj.qtd_pessoas : undefined,
+    solicitado_em:
+      typeof obj.solicitado_em === "string"
+        ? obj.solicitado_em
+        : new Date().toISOString(),
+  };
+}
+
 export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
   const staff = await getAuthenticatedStaffContext();
   if (!staff) return null;
@@ -125,40 +155,81 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
     ? createAdminSupabaseClient()
     : await createServerSupabaseClient();
 
-  const [mesasRes, sessoesRes, chamadosRes, produtosRes] = await Promise.all([
-    supabase
-      .from("mesas")
-      .select(
-        "id, restaurante_id, numero_identificador, qr_code_token, status, sessao_atual_id, updated_at"
-      )
-      .eq("restaurante_id", staff.restauranteId)
-      .order("numero_identificador", { ascending: true }),
-    supabase
+  const sessoesWithSolPromise = supabase
+    .from("sessoes_mesa")
+    .select(
+      "id, restaurante_id, mesa_id, aberta_em, status, modo_fechamento, qtd_pessoas_divisao, meio_pagamento_caixa, valor_total, itens_selecionados_fechamento, solicitacao_fechamento"
+    )
+    .eq("restaurante_id", staff.restauranteId)
+    .eq("status", "ativa")
+    .order("aberta_em", { ascending: true });
+
+  const [mesasRes, sessoesResInitial, chamadosRes, produtosRes] =
+    await Promise.all([
+      supabase
+        .from("mesas")
+        .select(
+          "id, restaurante_id, numero_identificador, qr_code_token, status, sessao_atual_id, updated_at"
+        )
+        .eq("restaurante_id", staff.restauranteId)
+        .order("numero_identificador", { ascending: true }),
+      sessoesWithSolPromise,
+      supabase
+        .from("chamados_garcom")
+        .select(
+          "id, restaurante_id, mesa_id, sessao_mesa_id, tipo, status, created_at"
+        )
+        .eq("restaurante_id", staff.restauranteId)
+        .eq("tipo", "fechamento_conta")
+        .eq("status", "pendente")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("produtos")
+        .select("id, nome")
+        .eq("restaurante_id", staff.restauranteId),
+    ]);
+
+  let sessoesRows: Array<{
+    id: string;
+    restaurante_id: string;
+    mesa_id: string;
+    aberta_em: string;
+    status: "ativa" | "encerrada";
+    modo_fechamento: "integral" | "igualitario" | "por_itens" | null;
+    qtd_pessoas_divisao: number | null;
+    meio_pagamento_caixa: "credito" | "debito" | "pix" | "dinheiro" | null;
+    valor_total: number;
+    itens_selecionados_fechamento?: Json | null;
+    solicitacao_fechamento?: Json | null;
+  }> = [];
+
+  if (sessoesResInitial.error) {
+    const fallbackSessoes = await supabase
       .from("sessoes_mesa")
       .select(
-        "id, restaurante_id, mesa_id, aberta_em, status, modo_fechamento, qtd_pessoas_divisao, meio_pagamento_caixa, valor_total"
+        "id, restaurante_id, mesa_id, aberta_em, status, modo_fechamento, qtd_pessoas_divisao, meio_pagamento_caixa, valor_total, itens_selecionados_fechamento"
       )
       .eq("restaurante_id", staff.restauranteId)
       .eq("status", "ativa")
-      .order("aberta_em", { ascending: true }),
-    supabase
-      .from("chamados_garcom")
-      .select(
-        "id, restaurante_id, mesa_id, sessao_mesa_id, tipo, status, created_at"
-      )
-      .eq("restaurante_id", staff.restauranteId)
-      .eq("tipo", "fechamento_conta")
-      .eq("status", "pendente")
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("produtos")
-      .select("id, nome")
-      .eq("restaurante_id", staff.restauranteId),
-  ]);
+      .order("aberta_em", { ascending: true });
+    sessoesRows = fallbackSessoes.data ?? [];
+  } else {
+    sessoesRows = sessoesResInitial.data ?? [];
+  }
 
-  const sessoesAtivas = (sessoesRes.data ?? []).map((s) => ({
-    ...s,
+  const sessoesAtivas = sessoesRows.map((s) => ({
+    id: s.id,
+    restaurante_id: s.restaurante_id,
+    mesa_id: s.mesa_id,
+    aberta_em: s.aberta_em,
+    status: s.status,
+    modo_fechamento: s.modo_fechamento,
+    qtd_pessoas_divisao: s.qtd_pessoas_divisao,
+    meio_pagamento_caixa: s.meio_pagamento_caixa,
     valor_total: Number(s.valor_total),
+    solicitacao_fechamento: parseSolicitacaoFechamento(
+      s.solicitacao_fechamento ?? s.itens_selecionados_fechamento
+    ),
   }));
 
   const sessaoIds = sessoesAtivas.map((s) => s.id);
@@ -183,13 +254,40 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
     const itensPorPedido = new Map<string, PedidoResumoCaixa["itens"]>();
 
     if (pedidoIds.length > 0) {
-      const { data: itensRows } = await supabase
+      let itensRows: Array<{
+        id: string;
+        pedido_id: string;
+        produto_id: string;
+        nome_produto_snapshot: string;
+        quantidade: number;
+        preco_unitario: number;
+        subtotal: number;
+        observacao: string | null;
+        pago?: boolean;
+        pago_em?: string | null;
+        pagador_nome?: string | null;
+      }> | null = null;
+
+      const withPagoRes = await supabase
         .from("pedido_itens")
         .select(
-          "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao"
+          "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao, pago, pago_em, pagador_nome"
         )
         .eq("restaurante_id", staff.restauranteId)
         .in("pedido_id", pedidoIds);
+
+      if (withPagoRes.error) {
+        const fallbackRes = await supabase
+          .from("pedido_itens")
+          .select(
+            "id, pedido_id, produto_id, nome_produto_snapshot, quantidade, preco_unitario, subtotal, observacao"
+          )
+          .eq("restaurante_id", staff.restauranteId)
+          .in("pedido_id", pedidoIds);
+        itensRows = fallbackRes.data;
+      } else {
+        itensRows = withPagoRes.data;
+      }
 
       for (const row of itensRows ?? []) {
         const list = itensPorPedido.get(row.pedido_id) ?? [];
@@ -204,6 +302,9 @@ export async function loadCaixaBootstrap(): Promise<CaixaBootstrapData | null> {
           preco_unitario: Number(row.preco_unitario),
           subtotal: Number(row.subtotal),
           observacao: row.observacao,
+          pago: Boolean(row.pago),
+          pago_em: row.pago_em ?? null,
+          pagador_nome: row.pagador_nome ?? null,
         });
         itensPorPedido.set(row.pedido_id, list);
       }

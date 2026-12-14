@@ -58,10 +58,21 @@ export function MinhaComandaTab({
   fechamentoSolicitado,
   onAbrirFechamento,
 }: MinhaComandaTabProps) {
+  const totalJaPago = pedidos
+    .filter((p) => p.status !== "cancelado")
+    .reduce(
+      (acc, p) =>
+        acc +
+        p.itens
+          .filter((i) => i.pago)
+          .reduce((sum, i) => sum + i.subtotal, 0),
+      0
+    );
+
   return (
     <div className="flex flex-col px-4 py-4">
       <header className="rounded-2xl border border-slate-800 bg-[#111827] p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
             <p className="text-xs font-medium text-cyan-400">
               {formatMesaLabel(mesaNumero)} • Sincronizada em tempo real
@@ -71,14 +82,21 @@ export function MinhaComandaTab({
             </h2>
           </div>
           <div className="text-right">
-            <p className="text-[11px] text-slate-400">Subtotal da mesa</p>
+            <p className="text-[11px] text-slate-400">
+              {totalJaPago > 0 ? "Saldo em aberto" : "Subtotal da mesa"}
+            </p>
             <p className="text-xl font-bold text-emerald-400">
               {formatCurrencyBRL(subtotalAcumulado)}
             </p>
+            {totalJaPago > 0 ? (
+              <p className="text-[11px] font-medium text-emerald-300/80">
+                ✓ Já pago: {formatCurrencyBRL(totalJaPago)}
+              </p>
+            ) : null}
           </div>
         </div>
 
-        {pedidos.length > 0 ? (
+        {pedidos.length > 0 && subtotalAcumulado > 0 ? (
           <button
             type="button"
             onClick={onAbrirFechamento}
@@ -95,7 +113,7 @@ export function MinhaComandaTab({
 
         {fechamentoSolicitado ? (
           <p className="mt-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-center text-xs font-medium text-amber-300">
-            Caixa notificado! Dirija-se ao caixa ou aguarde o atendimento presencial.
+            Caixa notificado! Você e seus colegas podem continuar acompanhando o cardápio normalmente.
           </p>
         ) : null}
       </header>
@@ -151,15 +169,25 @@ export function MinhaComandaTab({
                   {pedido.itens.map((item) => (
                     <li
                       key={item.id}
-                      className="flex items-start justify-between gap-3 text-sm"
+                      className={`flex items-start justify-between gap-3 text-sm transition-opacity ${
+                        item.pago ? "opacity-60" : ""
+                      }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium text-white">
-                          <span className="text-emerald-400">
-                            {item.quantidade}x
-                          </span>{" "}
-                          {item.produto_nome}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-medium text-white">
+                            <span className="text-emerald-400">
+                              {item.quantidade}x
+                            </span>{" "}
+                            {item.produto_nome}
+                          </p>
+                          {item.pago ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                              ✓ Pago
+                              {item.pagador_nome ? ` (${item.pagador_nome})` : ""}
+                            </span>
+                          ) : null}
+                        </div>
                         {item.adicionais_selecionados.length > 0 ? (
                           <p className="mt-0.5 text-xs text-slate-400">
                             +{" "}
@@ -174,7 +202,13 @@ export function MinhaComandaTab({
                           </p>
                         ) : null}
                       </div>
-                      <span className="shrink-0 font-medium text-slate-200">
+                      <span
+                        className={`shrink-0 font-medium ${
+                          item.pago
+                            ? "text-emerald-400 line-through"
+                            : "text-slate-200"
+                        }`}
+                      >
                         {formatCurrencyBRL(item.subtotal)}
                       </span>
                     </li>

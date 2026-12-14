@@ -8,6 +8,7 @@ import {
   Lock,
   QrCode,
   Receipt,
+  Split,
   Users,
   X,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import type {
   SessaoOperacional,
 } from "../types";
 import { FechamentoExpedienteModal } from "./FechamentoExpedienteModal";
+import { PagamentoParcialCard } from "./PagamentoParcialCard";
 
 const MEIOS_PAGAMENTO: Array<{
   id: MeioPagamentoCaixa;
@@ -73,10 +75,23 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
   const [meioPagamento, setMeioPagamento] =
     useState<MeioPagamentoCaixa>("pix");
   const [ajusteGerencialStr, setAjusteGerencialStr] = useState("0");
+  const [sessaoDivisaoManualId, setSessaoDivisaoManualId] = useState<
+    string | null
+  >(null);
   const [expedienteModalOpen, setExpedienteModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setMesas(initialData.mesas);
+    setSessoes(initialData.sessoesAtivas);
+    setChamadosFechamento(initialData.chamadosFechamento);
+  }, [
+    initialData.chamadosFechamento,
+    initialData.mesas,
+    initialData.sessoesAtivas,
+  ]);
 
   const supabase = useMemo(() => createClient(), []);
   const { playAlert } = useAlertSound();
@@ -87,19 +102,39 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
     [mesas]
   );
 
-  const subtotalPorSessao = useMemo(() => {
-    const map = new Map<string, number>();
+  const pedidosPorSessao = useMemo(() => {
+    const map = new Map<string, CaixaBootstrapData["pedidosAtivos"]>();
     for (const pedido of initialData.pedidosAtivos) {
-      const somaPedido = pedido.itens.reduce(
-        (acc, item) => acc + item.subtotal,
-        0
-      );
-      map.set(
-        pedido.sessao_mesa_id,
-        Number(((map.get(pedido.sessao_mesa_id) ?? 0) + somaPedido).toFixed(2))
-      );
+      const list = map.get(pedido.sessao_mesa_id) ?? [];
+      list.push(pedido);
+      map.set(pedido.sessao_mesa_id, list);
     }
     return map;
+  }, [initialData.pedidosAtivos]);
+
+  const { subtotalPorSessao, pagoPorSessao } = useMemo(() => {
+    const abertoMap = new Map<string, number>();
+    const pagoMap = new Map<string, number>();
+
+    for (const pedido of initialData.pedidosAtivos) {
+      const somaAberto = pedido.itens
+        .filter((i) => !i.pago)
+        .reduce((acc, item) => acc + item.subtotal, 0);
+      const somaPago = pedido.itens
+        .filter((i) => i.pago)
+        .reduce((acc, item) => acc + item.subtotal, 0);
+
+      abertoMap.set(
+        pedido.sessao_mesa_id,
+        Number(((abertoMap.get(pedido.sessao_mesa_id) ?? 0) + somaAberto).toFixed(2))
+      );
+      pagoMap.set(
+        pedido.sessao_mesa_id,
+        Number(((pagoMap.get(pedido.sessao_mesa_id) ?? 0) + somaPago).toFixed(2))
+      );
+    }
+
+    return { subtotalPorSessao: abertoMap, pagoPorSessao: pagoMap };
   }, [initialData.pedidosAtivos]);
 
   useEffect(() => {
@@ -187,6 +222,18 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
           event: "*",
           schema: "public",
           table: "pedido_itens",
+          filter: `restaurante_id=eq.${restauranteId}`,
+        },
+        () => {
+          router.refresh();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "pagamentos_sessao",
           filter: `restaurante_id=eq.${restauranteId}`,
         },
         () => {
@@ -305,10 +352,23 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
         .filter((id): id is string => Boolean(id))
     );
     const idsBroadcast = new Set(Object.keys(detalhesBroadcast));
-    return sessoes.filter(
-      (s) => idsChamados.has(s.id) || idsBroadcast.has(s.id)
-    );
-  }, [chamadosFechamento, detalhesBroadcast, sessoes]);
+    return sessoes.filter((s) => {
+      const mesa = mesaMap.get(s.mesa_id);
+      return (
+        idsChamados.has(s.id) ||
+        idsBroadcast.has(s.id) ||
+        s.solicitacao_fechamento != null ||
+        mesa?.status === "fechamento_solicitado" ||
+        s.id === sessaoDivisaoManualId
+      );
+    });
+  }, [
+    chamadosFechamento,
+    detalhesBroadcast,
+    mesaMap,
+    sessaoDivisaoManualId,
+    sessoes,
+  ]);
 
   return (
     <main className="space-y-6">
@@ -375,8 +435,84 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
               const valorTotal = getValorBaseSessao(sessao);
               const modo =
                 detalhe?.modoFechamento ??
+                sessao.solicitacao_fechamento?.modo ??
                 sessao.modo_fechamento ??
                 "integral";
+
+              if (
+                modo === "por_itens" ||
+                sessao.id === sessaoDivisaoManualId
+              ) {
+                return (
+                  <PagamentoParcialCard
+                    key={sessao.id}
+                    mesa={mesa}
+                    sessao={sessao}
+                    pedidosSessao={pedidosPorSessao.get(sessao.id) ?? []}
+                    detalheBroadcast={detalhe}
+                    onCloseCard={
+                      sessao.id === sessaoDivisaoManualId &&
+                      modo !== "por_itens"
+                        ? () => setSessaoDivisaoManualId(null)
+                        : undefined
+                    }
+                    onEncerrarMesaTotal={() => {
+                      setAjusteGerencialStr("0");
+                      setSessaoSelecionada(sessao);
+                    }}
+                    onParcialSuccess={(info) => {
+                      if (info.mesaLiberada) {
+                        setSessoes((prev) =>
+                          prev.filter((s) => s.id !== info.sessaoId)
+                        );
+                        setMesas((prev) =>
+                          prev.map((m) =>
+                            m.id === info.mesaId
+                              ? { ...m, status: "livre", sessao_atual_id: null }
+                              : m
+                          )
+                        );
+                        setFeedback(
+                          "Mesa 100% quitada e liberada para o próximo cliente!"
+                        );
+                      } else {
+                        setMesas((prev) =>
+                          prev.map((m) =>
+                            m.id === info.mesaId
+                              ? { ...m, status: "ocupada" }
+                              : m
+                          )
+                        );
+                        setFeedback(
+                          info.tudoPago
+                            ? `Recebimento de ${formatCurrencyBRL(
+                                info.valorRecebido
+                              )} registrado! 100% dos itens já estão pagos.`
+                            : `Recebimento parcial de ${formatCurrencyBRL(
+                                info.valorRecebido
+                              )} registrado! Mesa segue ocupada com saldo restante de ${formatCurrencyBRL(
+                                info.saldoRestante
+                              )}.`
+                        );
+                      }
+                      setChamadosFechamento((prev) =>
+                        prev.filter((c) => c.mesa_id !== info.mesaId)
+                      );
+                      setDetalhesBroadcast((prev) => {
+                        const next = { ...prev };
+                        delete next[info.sessaoId];
+                        return next;
+                      });
+                      if (info.mesaLiberada || !info.tudoPago) {
+                        setSessaoDivisaoManualId(null);
+                      } else {
+                        setSessaoDivisaoManualId(info.sessaoId);
+                      }
+                      router.refresh();
+                    }}
+                  />
+                );
+              }
 
               return (
                 <article
@@ -413,40 +549,6 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
                         )}{" "}
                         / pessoa
                       </span>
-                    </div>
-                  ) : null}
-
-                  {modo === "por_itens" &&
-                  detalhe?.itensSelecionados &&
-                  detalhe.itensSelecionados.length > 0 ? (
-                    <div className="mt-3 space-y-1.5 rounded-xl border border-slate-800 bg-[#090E1A] p-3 text-xs">
-                      <p className="font-semibold text-amber-300">
-                        Itens selecionados pelo cliente:
-                      </p>
-                      {detalhe.itensSelecionados.map((item) => (
-                        <div
-                          key={item.pedidoItemId}
-                          className="flex justify-between text-slate-300"
-                        >
-                          <span>
-                            {item.produtoNome}
-                            {item.fracaoDivisao > 1
-                              ? ` (÷ ${item.fracaoDivisao})`
-                              : ""}
-                          </span>
-                          <span className="font-medium">
-                            {formatCurrencyBRL(item.valorParcela)}
-                          </span>
-                        </div>
-                      ))}
-                      <div className="flex justify-between border-t border-slate-800 pt-1.5 font-semibold text-amber-300">
-                        <span>Subtotal individual</span>
-                        <span>
-                          {formatCurrencyBRL(
-                            detalhe.valorIndividualCalculado ?? 0
-                          )}
-                        </span>
-                      </div>
                     </div>
                   ) : null}
 
@@ -496,9 +598,17 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
                         {mesa?.numero_identificador ?? "—"}
                       </p>
                     </div>
-                    <p className="text-lg font-bold text-emerald-400">
-                      {formatCurrencyBRL(valorBase)}
-                    </p>
+                    <div className="text-right">
+                      <p className="text-lg font-bold text-emerald-400">
+                        {formatCurrencyBRL(valorBase)}
+                      </p>
+                      {(pagoPorSessao.get(sessao.id) ?? 0) > 0 ? (
+                        <p className="text-[11px] font-medium text-emerald-300/80">
+                          ✓ Já pago:{" "}
+                          {formatCurrencyBRL(pagoPorSessao.get(sessao.id) ?? 0)}
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
 
                   <p className="mt-2 text-[11px] text-slate-400">
@@ -509,17 +619,28 @@ export function CaixaShell({ initialData, initialMesaId }: CaixaShellProps) {
                     })}
                   </p>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAjusteGerencialStr("0");
-                      setSessaoSelecionada(sessao);
-                    }}
-                    className="mt-4 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#090E1A] text-xs font-semibold text-slate-200 hover:border-emerald-500/50"
-                  >
-                    <Receipt className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Fechar Comanda</span>
-                  </button>
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSessaoDivisaoManualId(sessao.id)}
+                      className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+                    >
+                      <Split className="h-3.5 w-3.5" />
+                      <span>Dividir Itens</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAjusteGerencialStr("0");
+                        setSessaoSelecionada(sessao);
+                      }}
+                      className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-[#090E1A] text-xs font-semibold text-slate-200 hover:border-emerald-500/50"
+                    >
+                      <Receipt className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Fechar Mesa</span>
+                    </button>
+                  </div>
                 </div>
               );
             })}

@@ -216,6 +216,7 @@ export interface Database {
           modo_fechamento: ModoFechamento | null;
           qtd_pessoas_divisao: number | null;
           itens_selecionados_fechamento: Json | null;
+          solicitacao_fechamento: Json | null;
           subtotal: number;
           desconto_gerencial: number;
           acrescimo_gerencial: number;
@@ -235,6 +236,7 @@ export interface Database {
           modo_fechamento?: ModoFechamento | null;
           qtd_pessoas_divisao?: number | null;
           itens_selecionados_fechamento?: Json | null;
+          solicitacao_fechamento?: Json | null;
           subtotal?: number;
           desconto_gerencial?: number;
           acrescimo_gerencial?: number;
@@ -254,6 +256,7 @@ export interface Database {
           modo_fechamento?: ModoFechamento | null;
           qtd_pessoas_divisao?: number | null;
           itens_selecionados_fechamento?: Json | null;
+          solicitacao_fechamento?: Json | null;
           subtotal?: number;
           desconto_gerencial?: number;
           acrescimo_gerencial?: number;
@@ -590,6 +593,9 @@ export interface Database {
           observacao: string | null;
           origem_ia_upsell: boolean;
           adicionais_selecionados: Json;
+          pago: boolean;
+          pago_em: string | null;
+          pagador_nome: string | null;
           created_at: string;
         };
         Insert: {
@@ -605,6 +611,9 @@ export interface Database {
           observacao?: string | null;
           origem_ia_upsell?: boolean;
           adicionais_selecionados?: Json;
+          pago?: boolean;
+          pago_em?: string | null;
+          pagador_nome?: string | null;
           created_at?: string;
         };
         Update: {
@@ -620,6 +629,9 @@ export interface Database {
           observacao?: string | null;
           origem_ia_upsell?: boolean;
           adicionais_selecionados?: Json;
+          pago?: boolean;
+          pago_em?: string | null;
+          pagador_nome?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -642,6 +654,70 @@ export interface Database {
             columns: ["produto_id"];
             isOneToOne: false;
             referencedRelation: "produtos";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      pagamentos_sessao: {
+        Row: {
+          id: string;
+          restaurante_id: string;
+          sessao_mesa_id: string;
+          mesa_id: string;
+          tipo: "parcial_itens" | "parcial_valor" | "integral";
+          meio_pagamento: MeioPagamento;
+          valor_recebido: number;
+          itens_pagos_ids: string[];
+          pagador_nome: string | null;
+          recebido_por_usuario_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          restaurante_id: string;
+          sessao_mesa_id: string;
+          mesa_id: string;
+          tipo: "parcial_itens" | "parcial_valor" | "integral";
+          meio_pagamento: MeioPagamento;
+          valor_recebido: number;
+          itens_pagos_ids?: string[];
+          pagador_nome?: string | null;
+          recebido_por_usuario_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          restaurante_id?: string;
+          sessao_mesa_id?: string;
+          mesa_id?: string;
+          tipo?: "parcial_itens" | "parcial_valor" | "integral";
+          meio_pagamento?: MeioPagamento;
+          valor_recebido?: number;
+          itens_pagos_ids?: string[];
+          pagador_nome?: string | null;
+          recebido_por_usuario_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pagamentos_sessao_restaurante_id_fkey";
+            columns: ["restaurante_id"];
+            isOneToOne: false;
+            referencedRelation: "restaurantes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pagamentos_sessao_sessao_mesa_id_fkey";
+            columns: ["sessao_mesa_id"];
+            isOneToOne: false;
+            referencedRelation: "sessoes_mesa";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pagamentos_sessao_mesa_id_fkey";
+            columns: ["mesa_id"];
+            isOneToOne: false;
+            referencedRelation: "mesas";
             referencedColumns: ["id"];
           },
         ];

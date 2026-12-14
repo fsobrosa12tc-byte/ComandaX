@@ -124,6 +124,52 @@ export async function fecharMesaStaffCore(
   );
   const nowIso = new Date().toISOString();
 
+  // Verifica se já houve pagamentos parciais e coleta itens ainda abertos nesta sessão
+  let valorJaPagoParcial = 0;
+  let openItensIds: string[] = [];
+
+  if (sessaoIds.length > 0) {
+    const [{ data: pagPrevios, error: pagPrevErr }, { data: pedidosAtivos }] =
+      await Promise.all([
+        admin
+          .from("pagamentos_sessao")
+          .select("valor_recebido")
+          .eq("restaurante_id", mesa.restaurante_id)
+          .in("sessao_mesa_id", sessaoIds),
+        admin
+          .from("pedidos")
+          .select("id")
+          .eq("restaurante_id", mesa.restaurante_id)
+          .in("sessao_mesa_id", sessaoIds)
+          .neq("status", "cancelado"),
+      ]);
+
+    if (!pagPrevErr && pagPrevios) {
+      valorJaPagoParcial = pagPrevios.reduce(
+        (acc, p) => acc + Number(p.valor_recebido ?? 0),
+        0
+      );
+    }
+
+    const pedidoIds = (pedidosAtivos ?? []).map((p) => p.id);
+    if (pedidoIds.length > 0) {
+      const { data: openItens, error: openErr } = await admin
+        .from("pedido_itens")
+        .select("id")
+        .eq("restaurante_id", mesa.restaurante_id)
+        .in("pedido_id", pedidoIds)
+        .eq("pago", false);
+
+      if (!openErr && openItens) {
+        openItensIds = openItens.map((i) => i.id);
+      }
+    }
+  }
+
+  const valorTotalSessaoConsolidado = Number(
+    (valorJaPagoParcial + valorFinal).toFixed(2)
+  );
+
   // 1. Encerra todas as sessões ativas desta mesa atomicamente
   const { data: encerradasRows, error: sessaoError } = await admin
     .from("sessoes_mesa")
@@ -138,11 +184,12 @@ export async function fecharMesaStaffCore(
       ...(input.meioPagamentoCaixa
         ? { meio_pagamento_caixa: input.meioPagamentoCaixa }
         : {}),
-      subtotal: Number(valorBaseCalculado.toFixed(2)),
+      itens_selecionados_fechamento: null,
+      subtotal: Number((valorJaPagoParcial + valorBaseCalculado).toFixed(2)),
       desconto_gerencial:
         ajuste < 0 ? Number(Math.abs(ajuste).toFixed(2)) : 0,
       acrescimo_gerencial: ajuste > 0 ? Number(ajuste.toFixed(2)) : 0,
-      valor_total: valorFinal,
+      valor_total: valorTotalSessaoConsolidado,
     })
     .eq("restaurante_id", mesa.restaurante_id)
     .eq("mesa_id", mesa.id)
@@ -156,6 +203,34 @@ export async function fecharMesaStaffCore(
       statusCode: 500,
       error: `Erro ao encerrar sessão da mesa: ${sessaoError.message}`,
     };
+  }
+
+  // Quita itens ainda abertos e registra auditoria em pagamentos_sessao (se migration 004 ativa)
+  if (openItensIds.length > 0) {
+    await admin
+      .from("pedido_itens")
+      .update({ pago: true, pago_em: nowIso })
+      .eq("restaurante_id", mesa.restaurante_id)
+      .in("id", openItensIds);
+  }
+
+  const targetSessaoId =
+    input.sessaoMesaId ?? encerradasRows?.[0]?.id ?? sessaoIds[0] ?? null;
+  if (
+    targetSessaoId &&
+    input.meioPagamentoCaixa &&
+    (valorFinal > 0 || openItensIds.length > 0)
+  ) {
+    await admin.from("pagamentos_sessao").insert({
+      restaurante_id: mesa.restaurante_id,
+      sessao_mesa_id: targetSessaoId,
+      mesa_id: mesa.id,
+      tipo: "integral",
+      meio_pagamento: input.meioPagamentoCaixa,
+      valor_recebido: valorFinal,
+      itens_pagos_ids: openItensIds,
+      recebido_por_usuario_id: equipeUsuarioId,
+    });
   }
 
   // 2. Retorna a mesa imediatamente para 'livre' e limpa sessao_atual_id
